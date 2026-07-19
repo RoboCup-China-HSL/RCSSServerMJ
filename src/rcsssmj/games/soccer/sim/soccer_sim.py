@@ -2,7 +2,7 @@ import contextlib
 import logging
 from collections.abc import Iterator, Mapping, Sequence
 from itertools import chain
-from math import degrees, pi
+from math import cos, degrees, pi, sin
 from typing import Any, Final
 
 import mujoco
@@ -29,6 +29,22 @@ from rcsssmj.utils.jersey import render_jersey_texture
 from rcsssmj.utils.mjutils import quat_from_axis_angle
 
 logger = logging.getLogger(__name__)
+
+# --- visual field line rendering parameters ------------------------------------------------
+_LINE_HALF_THICKNESS: Final[float] = 0.0005
+"""Half thickness (z half-size) of the visual field line geoms (kept tiny so the lines stay flush with the pitch)."""
+
+_LINE_Z: Final[float] = 1.5 * _LINE_HALF_THICKNESS
+"""Height (z position) of the visual field lines: just above the pitch plane to avoid z-fighting, without a visible bump."""
+
+_CENTER_CIRCLE_SEGMENTS: Final[int] = 32
+"""Number of box segments used to approximate the center circle."""
+
+_GRASS_TILES_LONG: Final[int] = 6
+"""Number of single-color grass checker squares along the long edge of the field (independent of field size)."""
+
+_GRASS_TILES_SHORT: Final[int] = 4
+"""Number of single-color grass checker squares along the short edge of the field (independent of field size)."""
 
 
 class SoccerSimulation(BaseSimulation):
@@ -165,6 +181,15 @@ class SoccerSimulation(BaseSimulation):
         pitch_geom.size[0] = field_half_x
         pitch_geom.size[1] = field_half_y
         pitch_geom.size[2] = field_half_z
+
+        # fix the grass checker tiling to a constant number of squares regardless of field size:
+        # the longer field edge gets _GRASS_TILES_LONG squares, the shorter edge _GRASS_TILES_SHORT.
+        # the builtin checker texture already contains a 2x2 pattern, so texrepeat is half the square count.
+        # (purely visual, physics unaffected)
+        grass_mat = world_spec.material('pitch')
+        long_idx, short_idx = (0, 1) if self.field.field_dim[0] >= self.field.field_dim[1] else (1, 0)
+        grass_mat.texrepeat[long_idx] = _GRASS_TILES_LONG / 2
+        grass_mat.texrepeat[short_idx] = _GRASS_TILES_SHORT / 2
 
         # add floor around the field
         floor_color = [0.2, 0.5, 0.2, 1]  # dark green color
@@ -403,7 +428,99 @@ class SoccerSimulation(BaseSimulation):
             add_marker('t_rlpa',  field_half_x, -pen_area_half_y, 0)  # T-junction: right lower penalty area
         # fmt: on
 
+        # add the (purely visual) field line markings
+        self._add_field_lines(world_spec)
+
         return world_spec
+
+    def _add_field_lines(self, world_spec: Any) -> None:
+        """Add the visual field line markings to the given world specification.
+
+        The lines are generated procedurally from the field description (``self.field``),
+        following the layout logic of the reference ``field_plane.xml``. All generated geoms
+        are purely visual (no collision: ``contype = conaffinity = 0``, ``group = 2``) and
+        therefore do not alter any physical property of the pitch. Every line position and
+        length is derived from the field dimensions, so the same code produces correctly
+        proportioned markings for any field version defined in ``soccer_fields.py``.
+
+        Parameter
+        ---------
+        world_spec: Any
+            The MuJoCo world specification to which the field lines are added.
+        """
+
+        field = self.field
+
+        field_half_x = field.field_dim[0] / 2
+        field_half_y = field.field_dim[1] / 2
+        line_hw = field.line_width / 2  # line half width
+
+        def add_line(name: str, x: float, y: float, half_len_x: float, half_len_y: float, angle: float = 0.0) -> None:
+            """Add a single visual line segment (thin box) to the world."""
+            geom = world_spec.worldbody.add_geom(
+                name=f'line-{name}',
+                type=mujoco.mjtGeom.mjGEOM_BOX,
+                pos=[x, y, _LINE_Z],
+                size=[half_len_x, half_len_y, _LINE_HALF_THICKNESS],
+                quat=quat_from_axis_angle((0, 0, 1), angle),
+                contype=0,
+                conaffinity=0,
+                group=2,
+            )
+            geom.material = 'line'
+
+        def add_spot(name: str, x: float, y: float) -> None:
+            """Add a small visual disc (penalty / center spot) to the world."""
+            geom = world_spec.worldbody.add_geom(
+                name=f'line-{name}',
+                type=mujoco.mjtGeom.mjGEOM_CYLINDER,
+                pos=[x, y, _LINE_Z],
+                size=[field.line_width, _LINE_HALF_THICKNESS, 0],
+                contype=0,
+                conaffinity=0,
+                group=2,
+            )
+            geom.material = 'line'
+
+        # outer boundary lines
+        add_line('boundary-top', 0, field_half_y, field_half_x, line_hw)
+        add_line('boundary-bottom', 0, -field_half_y, field_half_x, line_hw)
+        add_line('boundary-left', -field_half_x, 0, line_hw, field_half_y)
+        add_line('boundary-right', field_half_x, 0, line_hw, field_half_y)
+
+        # halfway (center) line
+        add_line('center', 0, 0, line_hw, field_half_y)
+
+        # center spot
+        add_spot('center-spot', 0, 0)
+
+        # center circle (approximated by equally spaced box segments)
+        radius = field.center_circle_radius
+        n_seg = _CENTER_CIRCLE_SEGMENTS
+        seg_half_len = radius * sin(pi / n_seg) + line_hw  # slight overlap to close the gaps between segments
+        for i in range(n_seg):
+            a = (i + 0.5) * (2 * pi / n_seg)
+            add_line(f'circle-{i:02d}', radius * cos(a), radius * sin(a), seg_half_len, line_hw, angle=a + pi / 2)
+
+        # per-side markings: goalie area, penalty area (optional) and penalty spot
+        for side, x_sign in (('left', -1), ('right', 1)):
+            # goalie area
+            ga_depth = field.goalie_area_dim[0]
+            ga_half_y = field.goalie_area_dim[1] / 2
+            add_line(f'goalie-area-{side}-front', x_sign * (field_half_x - ga_depth), 0, line_hw, ga_half_y)
+            add_line(f'goalie-area-{side}-top', x_sign * (field_half_x - ga_depth / 2), ga_half_y, ga_depth / 2, line_hw)
+            add_line(f'goalie-area-{side}-bottom', x_sign * (field_half_x - ga_depth / 2), -ga_half_y, ga_depth / 2, line_hw)
+
+            # penalty area (not present on every field version)
+            if field.penalty_area_dim is not None:
+                pa_depth = field.penalty_area_dim[0]
+                pa_half_y = field.penalty_area_dim[1] / 2
+                add_line(f'penalty-area-{side}-front', x_sign * (field_half_x - pa_depth), 0, line_hw, pa_half_y)
+                add_line(f'penalty-area-{side}-top', x_sign * (field_half_x - pa_depth / 2), pa_half_y, pa_depth / 2, line_hw)
+                add_line(f'penalty-area-{side}-bottom', x_sign * (field_half_x - pa_depth / 2), -pa_half_y, pa_depth / 2, line_hw)
+
+            # penalty spot
+            add_spot(f'penalty-spot-{side}', x_sign * (field_half_x - field.penalty_spot_distance), 0)
 
     def add_players(self, params: Sequence[PAgentParameter]) -> list[SoccerAgent | None]:
         """Try adding player representations for the given list of agent params.
