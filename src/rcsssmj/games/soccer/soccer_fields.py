@@ -21,6 +21,15 @@ class SoccerFieldVersions(Enum):
     FIFA_7_VS_7 = 'fifa7vs7'
     """Official FIFA 7 vs 7 soccer field."""
 
+    HSL_S_2026 = 'hsl_s_26'
+    """Official HSL small soccer field."""
+
+    HSL_M_2026 = 'hsl_m_26'
+    """Official HSL middle soccer field."""
+
+    HSL_L_2026 = 'hsl_l_26'
+    """Official HSL large soccer field."""
+
     @staticmethod
     def from_value(version: str) -> SoccerFieldVersions:
         """Fetch the enum entry corresponding to the given version value."""
@@ -41,6 +50,14 @@ def create_soccer_field(version: str) -> SoccerField:
 
     if version_id == SoccerFieldVersions.FIFA_7_VS_7:
         return FIFA7vs7SoccerField()
+
+    # HSL 2026 field versions
+    if version_id == SoccerFieldVersions.HSL_S_2026:
+        return HSLSmall2026SoccerField()
+    if version_id == SoccerFieldVersions.HSL_M_2026:
+        return HSLMiddle2026SoccerField()
+    if version_id == SoccerFieldVersions.HSL_L_2026:
+        return HSLLarge2026SoccerField()
 
     # cases: FIFA and UNKNOWN
     return FIFASoccerField()
@@ -192,4 +209,67 @@ class FIFA7vs7SoccerField(SoccerField):
             corner_area_radius=1,  # not sure if used
             penalty_spot_distance=7.32,  # official penalty spot
             center_circle_radius=5.5,  # official radius
+        )
+
+
+@dataclass
+class HSLSmall2026SoccerField(SoccerField):
+    """Official HSL small soccer field specification."""
+
+    def __init__(self) -> None:
+        """Construct a new HSL small soccer field."""
+
+        super().__init__(
+            field_dim=(9, 6, 40),
+            line_width=0.05,
+            field_border=3.0,  # min. 1m
+            goal_dim=(0.75, 1.85, 1.25),  # depth: 0.5m - 1m, width: 1.8m - 1.9m, height: 1.2m - 1.3m
+            goal_post_radius=0.035,  # 7cm - 12cm diameter (value selected to be as close to line width as possible)
+            goalie_area_dim=(1, 3),
+            penalty_area_dim=(2, 4),
+            corner_area_radius=0,
+            penalty_spot_distance=1.5,
+            center_circle_radius=0.75,
+        )
+
+
+@dataclass
+class HSLMiddle2026SoccerField(SoccerField):
+    """Official HSL middle soccer field specification."""
+
+    def __init__(self) -> None:
+        """Construct a new HSL middle soccer field."""
+
+        super().__init__(
+            field_dim=(14, 9, 40),
+            line_width=0.05,
+            field_border=3.0,  # min. 1m
+            goal_dim=(0.95, 2.5, 1.7),  # depth: 0.7m - 1.2m, width: 2.4m - 2.6m, height: 1.5m - 1.9m
+            goal_post_radius=0.035,  # 7cm - 12cm diameter (value selected to be as close to line width as possible)
+            goalie_area_dim=(1, 4),
+            penalty_area_dim=(3, 6),
+            corner_area_radius=0.5,
+            penalty_spot_distance=2,
+            center_circle_radius=1.5,
+        )
+
+
+@dataclass
+class HSLLarge2026SoccerField(SoccerField):
+    """Official HSL large soccer field specification."""
+
+    def __init__(self) -> None:
+        """Construct a new HSL large soccer field."""
+
+        super().__init__(
+            field_dim=(22, 14, 40),
+            line_width=0.12,
+            field_border=3.0,  # min. 1m
+            goal_dim=(1.5, 2.85, 1.9),  # depth: 1m - 2m, width: 2.6m - 3.1m, height: 1.8m - 2m
+            goal_post_radius=0.06,  # 7cm - 12cm diameter (value selected to match line width)
+            goalie_area_dim=(1, 5),
+            penalty_area_dim=(3.5, 7),
+            corner_area_radius=1,
+            penalty_spot_distance=2.5,
+            center_circle_radius=2,
         )
