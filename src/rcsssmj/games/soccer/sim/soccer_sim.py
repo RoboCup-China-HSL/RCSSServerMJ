@@ -30,21 +30,13 @@ from rcsssmj.utils.mjutils import quat_from_axis_angle
 
 logger = logging.getLogger(__name__)
 
+
 # --- visual field line rendering parameters ------------------------------------------------
 _LINE_HALF_THICKNESS: Final[float] = 0.0005
 """Half thickness (z half-size) of the visual field line geoms (kept tiny so the lines stay flush with the pitch)."""
 
-_LINE_Z: Final[float] = 1.5 * _LINE_HALF_THICKNESS
-"""Height (z position) of the visual field lines: just above the pitch plane to avoid z-fighting, without a visible bump."""
-
-_CENTER_CIRCLE_SEGMENTS: Final[int] = 32
-"""Number of box segments used to approximate the center circle."""
-
-_GRASS_TILES_LONG: Final[int] = 6
-"""Number of single-color grass checker squares along the long edge of the field (independent of field size)."""
-
-_GRASS_TILES_SHORT: Final[int] = 4
-"""Number of single-color grass checker squares along the short edge of the field (independent of field size)."""
+_CIRCLE_SEGMENTS: Final[int] = 32
+"""Number of line segments used to approximate a full circle."""
 
 
 class SoccerSimulation(BaseSimulation):
@@ -164,98 +156,61 @@ class SoccerSimulation(BaseSimulation):
         # manipulate world to match field description
         def add_marker(name: str, x: float, y: float, z: float) -> Any:
             """Helper function for adding markers to the world."""
-            site = world_spec.worldbody.add_site()
-            site.name = name + '-vismarker'
-            site.pos[0] = x
-            site.pos[1] = y
-            site.pos[2] = z
+            world_spec.worldbody.add_site(
+                name=name + '-vismarker',
+                pos=(x, y, z),
+            )
 
         field_half_x = self.field.field_dim[0] / 2
         field_half_y = self.field.field_dim[1] / 2
         field_half_z = self.field.field_dim[2] / 2
 
-        goal_half_y = self.field.goal_dim[1] / 2
-        goal_z = self.field.goal_dim[2]
+        goal_post_radius = self.field.goal_post_radius
+        goal_rear_post_radius = goal_post_radius / 4
+        goal_post_y = self.field.goal_dim[1] / 2 + goal_post_radius
+        goal_post_height = self.field.goal_dim[2] + goal_post_radius
 
         goalie_area_x = field_half_x - self.field.goalie_area_dim[0]
-        goalie_area_half_y = self.field.goalie_area_dim[1]
+        goalie_area_half_y = self.field.goalie_area_dim[1] / 2
+
+        line_hw = self.field.line_width / 2  # line half width
 
         # resize field
-        pitch_geom = world_spec.geom('pitch')
-        pitch_geom.size[0] = field_half_x
-        pitch_geom.size[1] = field_half_y
-        pitch_geom.size[2] = field_half_z
+        world_spec.geom('pitch').size[0:3] = (field_half_x, field_half_y, field_half_z)
 
-        # fix the grass checker tiling to a constant number of squares regardless of field size:
-        # the longer field edge gets _GRASS_TILES_LONG squares, the shorter edge _GRASS_TILES_SHORT.
-        # the builtin checker texture already contains a 2x2 pattern, so texrepeat is half the square count.
-        # (purely visual, physics unaffected)
-        grass_mat = world_spec.material('pitch')
-        long_idx, short_idx = (0, 1) if self.field.field_dim[0] >= self.field.field_dim[1] else (1, 0)
-        grass_mat.texrepeat[long_idx] = _GRASS_TILES_LONG / 2
-        grass_mat.texrepeat[short_idx] = _GRASS_TILES_SHORT / 2
+        # the field-pitch texture contains a 2x1 pattern, so texrepeat in x has to be divided by 2
+        world_spec.material('pitch').texrepeat[0:2] = (self.field.field_stripes / 2, self.field.field_stripes * field_half_y / field_half_x)
 
-        # add floor around the field
-        floor_color = [0.2, 0.5, 0.2, 1]  # dark green color
-        left_right_floor_x_size = max(1, field_half_x * 0.05)
-        top_bottom_floor_y_size = max(1, field_half_y * 0.05)
-        left_floor_body = world_spec.worldbody.add_body(name='left-floor', pos=(-field_half_x, 0, 0))
-        left_floor_body.add_geom(
-            name='left-floor',
-            type=mujoco.mjtGeom.mjGEOM_PLANE,
-            pos=(0 - left_right_floor_x_size, 0, 0),
-            size=(left_right_floor_x_size, field_half_y, field_half_z),
-            rgba=floor_color,
-            contype=0,
-            conaffinity=0,
-            group=2,
-            density=0,
-        )
-        right_floor_body = world_spec.worldbody.add_body(name='right-floor', pos=(field_half_x, 0, 0))
-        right_floor_body.add_geom(
-            name='right-floor',
-            type=mujoco.mjtGeom.mjGEOM_PLANE,
-            pos=(0 + left_right_floor_x_size, 0, 0),
-            size=(left_right_floor_x_size, field_half_y, field_half_z),
-            rgba=floor_color,
-            contype=0,
-            conaffinity=0,
-            group=2,
-            density=0,
-        )
-        top_floor_body = world_spec.worldbody.add_body(name='top-floor', pos=(0, field_half_y, 0))
-        top_floor_body.add_geom(
-            name='top-floor',
-            type=mujoco.mjtGeom.mjGEOM_PLANE,
-            pos=(0, 0 + top_bottom_floor_y_size, 0),
-            size=(field_half_x + (left_right_floor_x_size * 2), top_bottom_floor_y_size, field_half_z),
-            rgba=floor_color,
-            contype=0,
-            conaffinity=0,
-            group=2,
-            density=0,
-        )
-        bottom_floor_body = world_spec.worldbody.add_body(name='bottom-floor', pos=(0, -field_half_y, 0))
-        bottom_floor_body.add_geom(
-            name='bottom-floor',
-            type=mujoco.mjtGeom.mjGEOM_PLANE,
-            pos=(0, 0 - top_bottom_floor_y_size, 0),
-            size=(field_half_x + (left_right_floor_x_size * 2), top_bottom_floor_y_size, field_half_z),
-            rgba=floor_color,
-            contype=0,
-            conaffinity=0,
-            group=2,
-            density=0,
-        )
+        # resize border around the field
+        min_border = self.field.min_field_border
+        border_half_x = min(min_border * 2, max(min_border / 2, field_half_x * 0.1))
+        border_half_y = min(min_border * 2, max(min_border / 2, field_half_y * 0.1))
+
+        world_spec.material('lr-border').texrepeat[0:2] = (border_half_x, field_half_y)
+        world_spec.material('tb-border').texrepeat[0:2] = (field_half_x + 2 * border_half_x, border_half_y)
+
+        geom = world_spec.geom('left-border')
+        geom.pos[0] = -field_half_x - border_half_x
+        geom.size[0:3] = (border_half_x, field_half_y, field_half_z)
+
+        geom = world_spec.geom('right-border')
+        geom.pos[0] = field_half_x + border_half_x
+        geom.size[0:3] = (border_half_x, field_half_y, field_half_z)
+
+        geom = world_spec.geom('top-border')
+        geom.pos[1] = field_half_y + border_half_y
+        geom.size[0:3] = (field_half_x + 2 * border_half_x, border_half_y, field_half_z)
+
+        geom = world_spec.geom('bottom-border')
+        geom.pos[1] = -field_half_y - border_half_y
+        geom.size[0:3] = (field_half_x + 2 * border_half_x, border_half_y, field_half_z)
 
         # add goals
-        goal_post_color = [0.8, 0.8, 0.8, 1]
-        goal_net_color = [1, 1, 1, 0.2]
         for side, x_sign in [('left', -1), ('right', 1)]:
             goal_name = f'goal-{side}'
             goal_body = world_spec.worldbody.add_body(
                 name=goal_name,
-                pos=(x_sign * field_half_x, 0, 0),
+                pos=(x_sign * (field_half_x - line_hw), 0, 0),
             )
             depth = x_sign * self.field.goal_dim[0]
 
@@ -263,173 +218,186 @@ class SoccerSimulation(BaseSimulation):
             goal_body.add_geom(
                 name=f'{goal_name}-front-left-post',
                 type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[0, -goal_half_y, goal_z / 2],
-                size=[self.field.goal_post_radius, goal_z / 2, 0],
-                rgba=goal_post_color,
+                pos=(0, -goal_post_y, goal_post_height / 2),
+                size=(goal_post_radius, goal_post_height / 2, 0),
+                material='goal-post',
             )
             goal_body.add_geom(
                 name=f'{goal_name}-front-right-post',
                 type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[0, goal_half_y, goal_z / 2],
-                size=[self.field.goal_post_radius, goal_z / 2, 0],
-                rgba=goal_post_color,
+                pos=(0, goal_post_y, goal_post_height / 2),
+                size=(goal_post_radius, goal_post_height / 2, 0),
+                material='goal-post',
             )
             goal_body.add_geom(
                 name=f'{goal_name}-back-left-post',
                 type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[depth, -goal_half_y, goal_z / 2],
-                size=[self.field.goal_post_radius, goal_z / 2, 0],
-                rgba=goal_post_color,
+                pos=(depth, -goal_post_y, goal_post_height / 2),
+                size=(goal_rear_post_radius, goal_post_height / 2, 0),
+                material='goal-post',
             )
             goal_body.add_geom(
                 name=f'{goal_name}-back-right-post',
                 type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[depth, goal_half_y, goal_z / 2],
-                size=[self.field.goal_post_radius, goal_z / 2, 0],
-                rgba=goal_post_color,
+                pos=(depth, goal_post_y, goal_post_height / 2),
+                size=(goal_rear_post_radius, goal_post_height / 2, 0),
+                material='goal-post',
             )
 
             # crossbars
             goal_body.add_geom(
                 name=f'{goal_name}-front-crossbar',
-                type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[0, 0, goal_z],
-                size=[self.field.goal_post_radius, goal_half_y, 0],
-                quat=[0, 0, 0.7071068, 0.7071068],
-                rgba=goal_post_color,
+                type=mujoco.mjtGeom.mjGEOM_CAPSULE,
+                pos=(0, 0, goal_post_height),
+                size=(goal_post_radius, goal_post_y, 0),
+                quat=(0, 0, 0.7071068, 0.7071068),
+                material='goal-post',
             )
             goal_body.add_geom(
                 name=f'{goal_name}-back-crossbar',
-                type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[depth, 0, goal_z],
-                size=[self.field.goal_post_radius, goal_half_y, 0],
-                quat=[0, 0, 0.7071068, 0.7071068],
-                rgba=goal_post_color,
+                type=mujoco.mjtGeom.mjGEOM_CAPSULE,
+                pos=(depth, 0, goal_post_height),
+                size=(goal_rear_post_radius, goal_post_y, 0),
+                quat=(0, 0, 0.7071068, 0.7071068),
+                material='goal-post',
             )
             # side crossbars (roof)
             goal_body.add_geom(
                 name=f'{goal_name}-left-side-crossbar',
                 type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[depth / 2, -goal_half_y, goal_z],
-                size=[self.field.goal_post_radius, abs(depth) / 2, 0],
-                quat=[0, 0.7071068 * x_sign, 0, 0.7071068],
-                rgba=goal_post_color,
+                pos=(depth / 2, -goal_post_y, goal_post_height),
+                size=(goal_rear_post_radius, abs(depth) / 2, 0),
+                quat=(0, 0.7071068 * x_sign, 0, 0.7071068),
+                material='goal-post',
             )
             goal_body.add_geom(
                 name=f'{goal_name}-right-side-crossbar',
                 type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[depth / 2, goal_half_y, goal_z],
-                size=[self.field.goal_post_radius, abs(depth) / 2, 0],
-                quat=[0, -0.7071068 * x_sign, 0, 0.7071068],
-                rgba=goal_post_color,
+                pos=(depth / 2, goal_post_y, goal_post_height),
+                size=(goal_rear_post_radius, abs(depth) / 2, 0),
+                quat=(0, -0.7071068 * x_sign, 0, 0.7071068),
+                material='goal-post',
             )
 
             # lower crossbars (ground level)
             goal_body.add_geom(
                 name=f'{goal_name}-back-lower-crossbar',
                 type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[depth, 0, 0],
-                size=[self.field.goal_post_radius, goal_half_y, 0],
-                quat=[0, 0, 0.7071068, 0.7071068],
-                rgba=goal_post_color,
+                pos=(depth, 0, 0),
+                size=(goal_post_radius, goal_post_y, 0),
+                quat=(0, 0, 0.7071068, 0.7071068),
+                material='goal-post',
             )
             goal_body.add_geom(
                 name=f'{goal_name}-lower-left-side-crossbar',
-                type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[depth / 2, -goal_half_y, 0],
-                size=[self.field.goal_post_radius, abs(depth) / 2, 0],
-                quat=[0, 0.7071068 * x_sign, 0, 0.7071068],
-                rgba=goal_post_color,
+                type=mujoco.mjtGeom.mjGEOM_CAPSULE,
+                pos=(depth / 2, -goal_post_y, 0),
+                size=(goal_post_radius, abs(depth) / 2, 0),
+                quat=(0, 0.7071068 * x_sign, 0, 0.7071068),
+                material='goal-post',
             )
             goal_body.add_geom(
                 name=f'{goal_name}-lower-right-side-crossbar',
-                type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[depth / 2, goal_half_y, 0],
-                size=[self.field.goal_post_radius, abs(depth) / 2, 0],
-                quat=[0, -0.7071068 * x_sign, 0, 0.7071068],
-                rgba=goal_post_color,
+                type=mujoco.mjtGeom.mjGEOM_CAPSULE,
+                pos=(depth / 2, goal_post_y, 0),
+                size=(goal_post_radius, abs(depth) / 2, 0),
+                quat=(0, -0.7071068 * x_sign, 0, 0.7071068),
+                material='goal-post',
             )
 
             # nets
             goal_body.add_geom(
                 name=f'{goal_name}-top-net',
                 type=mujoco.mjtGeom.mjGEOM_BOX,
-                pos=[depth / 2, 0, goal_z],
-                size=[abs(depth) / 2, goal_half_y, self.field.goal_post_radius],
-                rgba=goal_net_color,
+                pos=(depth / 2, 0, goal_post_height),
+                size=(abs(depth) / 2, goal_post_y, goal_rear_post_radius),
+                material='goal-net',
             )
             goal_body.add_geom(
                 name=f'{goal_name}-back-net',
                 type=mujoco.mjtGeom.mjGEOM_BOX,
-                pos=[depth, 0, goal_z / 2],
-                size=[self.field.goal_post_radius, goal_half_y, goal_z / 2],
-                rgba=goal_net_color,
+                pos=(depth, 0, goal_post_height / 2),
+                size=(goal_rear_post_radius, goal_post_y, goal_post_height / 2),
+                material='goal-net',
             )
             goal_body.add_geom(
                 name=f'{goal_name}-left-side-net',
                 type=mujoco.mjtGeom.mjGEOM_BOX,
-                pos=[depth / 2, -goal_half_y, goal_z / 2],
-                size=[abs(depth) / 2, self.field.goal_post_radius, goal_z / 2],
-                rgba=goal_net_color,
+                pos=(depth / 2, -goal_post_y, goal_post_height / 2),
+                size=(abs(depth) / 2, goal_rear_post_radius, goal_post_height / 2),
+                material='goal-net',
             )
             goal_body.add_geom(
                 name=f'{goal_name}-right-side-net',
                 type=mujoco.mjtGeom.mjGEOM_BOX,
-                pos=[depth / 2, goal_half_y, goal_z / 2],
-                size=[abs(depth) / 2, self.field.goal_post_radius, goal_z / 2],
-                rgba=goal_net_color,
+                pos=(depth / 2, goal_post_y, goal_post_height / 2),
+                size=(abs(depth) / 2, goal_rear_post_radius, goal_post_height / 2),
+                material='goal-net',
             )
 
         # fmt: off
         # field markers
-        add_marker('l_luf', -field_half_x,  field_half_y, 0)  # L-junction: left upper field
-        add_marker('l_llf', -field_half_x, -field_half_y, 0)  # L-junction: left lower field
-        add_marker('l_ruf',  field_half_x,  field_half_y, 0)  # L-junction: right upper field
-        add_marker('l_rlf',  field_half_x, -field_half_y, 0)  # L-junction: right lower field
+        add_marker('l_luf', line_hw - field_half_x, field_half_y - line_hw, 0)  # L-junction: left upper field
+        add_marker('l_llf', line_hw - field_half_x, line_hw - field_half_y, 0)  # L-junction: left lower field
+        add_marker('l_ruf', field_half_x - line_hw, field_half_y - line_hw, 0)  # L-junction: right upper field
+        add_marker('l_rlf', field_half_x - line_hw, line_hw - field_half_y, 0)  # L-junction: right lower field
 
-        add_marker('t_cuf', 0,  field_half_y, 0)  # T-junction: center upper field
-        add_marker('t_clf', 0, -field_half_y, 0)  # T-junction: center lower field
+        add_marker('t_cuf', 0, field_half_y - line_hw, 0)  # T-junction: center upper field
+        add_marker('t_clf', 0, line_hw - field_half_y, 0)  # T-junction: center lower field
+
+        # corner arc markers
+        if self.field.corner_area_radius > 0:
+            ca_radius = self.field.corner_area_radius
+
+            add_marker('t_llcag', line_hw - field_half_x, ca_radius - field_half_y - line_hw, 0)  # T-junction: left lower corner arc goal line
+            add_marker('t_llcat', ca_radius - field_half_x - line_hw, line_hw - field_half_y, 0)  # T-junction: left lower corner arc touch line
+            add_marker('t_lucag', line_hw - field_half_x, field_half_y + line_hw - ca_radius, 0)  # T-junction: left upper corner arc goal line
+            add_marker('t_lucat', ca_radius - field_half_x - line_hw, field_half_y - line_hw, 0)  # T-junction: left upper corner arc touch line
+            add_marker('t_rlcag', field_half_x - line_hw, ca_radius - field_half_y - line_hw, 0)  # T-junction: right lower corner arc goal line
+            add_marker('t_rlcat', field_half_x + line_hw - ca_radius, line_hw - field_half_y, 0)  # T-junction: right lower corner arc touch line
+            add_marker('t_rucag', field_half_x - line_hw, field_half_y + line_hw - ca_radius, 0)  # T-junction: right upper corner arc goal line
+            add_marker('t_rucat', field_half_x + line_hw - ca_radius, field_half_y - line_hw, 0)  # T-junction: right upper corner arc touch line
 
         # center circle markers
-        add_marker('x_cuc', 0,  self.field.center_circle_radius, 0)  # X-junction: center upper circle
-        add_marker('x_clc', 0, -self.field.center_circle_radius, 0)  # X-junction: center lower circle
+        add_marker('x_cuc', 0, self.field.center_circle_radius - line_hw, 0)  # X-junction: center upper circle
+        add_marker('x_clc', 0, line_hw - self.field.center_circle_radius, 0)  # X-junction: center lower circle
 
         # penalty spot markers
         penalty_marker_x = field_half_x - self.field.penalty_spot_distance
-        add_marker('p_lpm', -penalty_marker_x, 0, 0)  # X-junction: center upper circle
-        add_marker('p_rpm',  penalty_marker_x, 0, 0)  # X-junction: center lower circle
+        add_marker('p_lps', -penalty_marker_x, 0, 0)  # Point: left penalty spot
+        add_marker('p_rps',  penalty_marker_x, 0, 0)  # Point: right penalty spot
 
         # add goal post markers
-        add_marker('g_lup', -field_half_x,  goal_half_y, goal_z)  # Goal: left upper post
-        add_marker('g_llp', -field_half_x, -goal_half_y, goal_z)  # Goal: left lower post
-        add_marker('g_rup',  field_half_x,  goal_half_y, goal_z)  # Goal: right upper post
-        add_marker('g_rlp',  field_half_x, -goal_half_y, goal_z)  # Goal: right lower post
+        add_marker('g_lup', line_hw - field_half_x,  goal_post_y, goal_post_height)  # Goal: left upper goal post
+        add_marker('g_llp', line_hw - field_half_x, -goal_post_y, goal_post_height)  # Goal: left lower goal post
+        add_marker('g_rup', field_half_x - line_hw,  goal_post_y, goal_post_height)  # Goal: right upper goal post
+        add_marker('g_rlp', field_half_x - line_hw, -goal_post_y, goal_post_height)  # Goal: right lower goal post
 
         # goalie area markers
-        add_marker('l_luga', -goalie_area_x,  goalie_area_half_y, 0)  # L-junction: left upper goalie area
-        add_marker('l_llga', -goalie_area_x, -goalie_area_half_y, 0)  # L-junction: left lower goalie area
-        add_marker('l_ruga',  goalie_area_x,  goalie_area_half_y, 0)  # L-junction: right upper goalie area
-        add_marker('l_rlga',  goalie_area_x, -goalie_area_half_y, 0)  # L-junction: right lower goalie area
+        add_marker('l_luga', -line_hw - goalie_area_x, goalie_area_half_y - line_hw, 0)  # L-junction: left upper goalie area
+        add_marker('l_llga', -line_hw - goalie_area_x, line_hw - goalie_area_half_y, 0)  # L-junction: left lower goalie area
+        add_marker('l_ruga',  line_hw + goalie_area_x, goalie_area_half_y - line_hw, 0)  # L-junction: right upper goalie area
+        add_marker('l_rlga',  line_hw + goalie_area_x, line_hw - goalie_area_half_y, 0)  # L-junction: right lower goalie area
 
-        add_marker('t_luga', -field_half_x,  goalie_area_half_y, 0)  # T-junction: left upper goalie area
-        add_marker('t_llga', -field_half_x, -goalie_area_half_y, 0)  # T-junction: left lower goalie area
-        add_marker('t_ruga',  field_half_x,  goalie_area_half_y, 0)  # T-junction: right upper goalie area
-        add_marker('t_rlga',  field_half_x, -goalie_area_half_y, 0)  # T-junction: right lower goalie area
+        add_marker('t_luga', line_hw - field_half_x, goalie_area_half_y - line_hw, 0)  # T-junction: left upper goalie area
+        add_marker('t_llga', line_hw - field_half_x, line_hw - goalie_area_half_y, 0)  # T-junction: left lower goalie area
+        add_marker('t_ruga', field_half_x - line_hw, goalie_area_half_y - line_hw, 0)  # T-junction: right upper goalie area
+        add_marker('t_rlga', field_half_x - line_hw, line_hw - goalie_area_half_y, 0)  # T-junction: right lower goalie area
 
         # penalty area markers
         if self.field.penalty_area_dim is not None:
             pen_area_x = field_half_x - self.field.penalty_area_dim[0]
-            pen_area_half_y = self.field.penalty_area_dim[1]
+            pen_area_half_y = self.field.penalty_area_dim[1] / 2
 
-            add_marker('l_lupa', -pen_area_x,  pen_area_half_y, 0)  # L-junction: left upper penalty area
-            add_marker('l_llpa', -pen_area_x, -pen_area_half_y, 0)  # L-junction: left lower penalty area
-            add_marker('l_rupa',  pen_area_x,  pen_area_half_y, 0)  # L-junction: right upper penalty area
-            add_marker('l_rlpa',  pen_area_x, -pen_area_half_y, 0)  # L-junction: right lower penalty area
+            add_marker('l_lupa', -line_hw - pen_area_x, pen_area_half_y - line_hw, 0)  # L-junction: left upper penalty area
+            add_marker('l_llpa', -line_hw - pen_area_x, line_hw - pen_area_half_y, 0)  # L-junction: left lower penalty area
+            add_marker('l_rupa',  line_hw + pen_area_x, pen_area_half_y - line_hw, 0)  # L-junction: right upper penalty area
+            add_marker('l_rlpa',  line_hw + pen_area_x, line_hw - pen_area_half_y, 0)  # L-junction: right lower penalty area
 
-            add_marker('t_lupa', -field_half_x,  pen_area_half_y, 0)  # T-junction: left upper penalty area
-            add_marker('t_llpa', -field_half_x, -pen_area_half_y, 0)  # T-junction: left lower penalty area
-            add_marker('t_rupa',  field_half_x,  pen_area_half_y, 0)  # T-junction: right upper penalty area
-            add_marker('t_rlpa',  field_half_x, -pen_area_half_y, 0)  # T-junction: right lower penalty area
+            add_marker('t_lupa', line_hw - field_half_x, pen_area_half_y - line_hw, 0)  # T-junction: left upper penalty area
+            add_marker('t_llpa', line_hw - field_half_x, line_hw - pen_area_half_y, 0)  # T-junction: left lower penalty area
+            add_marker('t_rupa', field_half_x - line_hw, pen_area_half_y - line_hw, 0)  # T-junction: right upper penalty area
+            add_marker('t_rlpa', field_half_x - line_hw, line_hw - pen_area_half_y, 0)  # T-junction: right lower penalty area
         # fmt: on
 
         # add the (purely visual) field line markings
@@ -461,67 +429,85 @@ class SoccerSimulation(BaseSimulation):
 
         def add_line(name: str, x: float, y: float, half_len_x: float, half_len_y: float, angle: float = 0.0) -> None:
             """Add a single visual line segment (thin box) to the world."""
-            geom = world_spec.worldbody.add_geom(
-                name=f'line-{name}',
+            world_spec.worldbody.add_geom(
+                name=f'line_{name}',
                 type=mujoco.mjtGeom.mjGEOM_BOX,
-                pos=[x, y, _LINE_Z],
-                size=[half_len_x, half_len_y, _LINE_HALF_THICKNESS],
+                pos=(x, y, 0),
+                size=(half_len_x, half_len_y, _LINE_HALF_THICKNESS),
                 quat=quat_from_axis_angle((0, 0, 1), angle),
                 contype=0,
                 conaffinity=0,
                 group=2,
+                material='line',
             )
-            geom.material = 'line'
+
+        def add_corner_arc(name: str, cx: float, cy: float, start_angle: float) -> None:
+            """Add lines representing a corner arc in the given segment."""
+            radius = field.corner_area_radius - line_hw
+            inner_radius = radius - line_hw
+            n_seg = int(_CIRCLE_SEGMENTS / 4)
+            seg_half_len = 1.005 * pi * radius / (n_seg * 4)  # slight overlap to close the gaps between segments
+            for i in range(n_seg):
+                a = start_angle + (i + 0.5) * (0.5 * pi / n_seg)
+                add_line(f'{name}-{i:02d}', cx + inner_radius * cos(a), cy + inner_radius * sin(a), line_hw, seg_half_len, a)
 
         def add_spot(name: str, x: float, y: float) -> None:
             """Add a small visual disc (penalty / center spot) to the world."""
-            geom = world_spec.worldbody.add_geom(
+            world_spec.worldbody.add_geom(
                 name=f'line-{name}',
                 type=mujoco.mjtGeom.mjGEOM_CYLINDER,
-                pos=[x, y, _LINE_Z],
-                size=[field.line_width, _LINE_HALF_THICKNESS, 0],
+                pos=(x, y, 0),
+                size=(field.line_width, _LINE_HALF_THICKNESS, 0),
                 contype=0,
                 conaffinity=0,
                 group=2,
+                material='line',
             )
-            geom.material = 'line'
 
         # outer boundary lines
-        add_line('boundary-top', 0, field_half_y, field_half_x, line_hw)
-        add_line('boundary-bottom', 0, -field_half_y, field_half_x, line_hw)
-        add_line('boundary-left', -field_half_x, 0, line_hw, field_half_y)
-        add_line('boundary-right', field_half_x, 0, line_hw, field_half_y)
+        add_line('boundary-top', 0, field_half_y - line_hw, field_half_x, line_hw)
+        add_line('boundary-bottom', 0, line_hw - field_half_y, field_half_x, line_hw)
+        add_line('boundary-left', line_hw - field_half_x, 0, line_hw, field_half_y)
+        add_line('boundary-right', field_half_x - line_hw, 0, line_hw, field_half_y)
 
         # halfway (center) line
         add_line('center', 0, 0, line_hw, field_half_y)
+
+        # corner arcs
+        if field.corner_area_radius > 0:
+            add_corner_arc('llca', line_hw - field_half_x, line_hw - field_half_y, 0)  # left lower corner arc
+            add_corner_arc('rlca', field_half_x - line_hw, line_hw - field_half_y, pi / 2)  # right lower corner arc
+            add_corner_arc('ruca', field_half_x - line_hw, field_half_y - line_hw, pi)  # right upper corner arc
+            add_corner_arc('luca', line_hw - field_half_x, field_half_y - line_hw, 3 * pi / 2)  # left upper corner arc
 
         # center spot
         add_spot('center-spot', 0, 0)
 
         # center circle (approximated by equally spaced box segments)
         radius = field.center_circle_radius
-        n_seg = _CENTER_CIRCLE_SEGMENTS
-        seg_half_len = radius * sin(pi / n_seg) + line_hw  # slight overlap to close the gaps between segments
+        inner_radius = radius - line_hw
+        n_seg = _CIRCLE_SEGMENTS
+        seg_half_len = 1.005 * pi * radius / n_seg  # slight overlap to close the gaps between segments
         for i in range(n_seg):
-            a = (i + 0.5) * (2 * pi / n_seg)
-            add_line(f'circle-{i:02d}', radius * cos(a), radius * sin(a), seg_half_len, line_hw, angle=a + pi / 2)
+            a = i * (2 * pi / n_seg)
+            add_line(f'cc-{i:02d}', inner_radius * cos(a), inner_radius * sin(a), line_hw, seg_half_len, a)
 
         # per-side markings: goalie area, penalty area (optional) and penalty spot
         for side, x_sign in (('left', -1), ('right', 1)):
             # goalie area
             ga_depth = field.goalie_area_dim[0]
             ga_half_y = field.goalie_area_dim[1] / 2
-            add_line(f'goalie-area-{side}-front', x_sign * (field_half_x - ga_depth), 0, line_hw, ga_half_y)
-            add_line(f'goalie-area-{side}-top', x_sign * (field_half_x - ga_depth / 2), ga_half_y, ga_depth / 2, line_hw)
-            add_line(f'goalie-area-{side}-bottom', x_sign * (field_half_x - ga_depth / 2), -ga_half_y, ga_depth / 2, line_hw)
+            add_line(f'goalie-area-{side}-front', x_sign * (field_half_x - ga_depth + line_hw), 0, line_hw, ga_half_y)
+            add_line(f'goalie-area-{side}-top', x_sign * (field_half_x - ga_depth / 2), ga_half_y - line_hw, ga_depth / 2, line_hw)
+            add_line(f'goalie-area-{side}-bottom', x_sign * (field_half_x - ga_depth / 2), line_hw - ga_half_y, ga_depth / 2, line_hw)
 
             # penalty area (not present on every field version)
             if field.penalty_area_dim is not None:
                 pa_depth = field.penalty_area_dim[0]
                 pa_half_y = field.penalty_area_dim[1] / 2
-                add_line(f'penalty-area-{side}-front', x_sign * (field_half_x - pa_depth), 0, line_hw, pa_half_y)
-                add_line(f'penalty-area-{side}-top', x_sign * (field_half_x - pa_depth / 2), pa_half_y, pa_depth / 2, line_hw)
-                add_line(f'penalty-area-{side}-bottom', x_sign * (field_half_x - pa_depth / 2), -pa_half_y, pa_depth / 2, line_hw)
+                add_line(f'penalty-area-{side}-front', x_sign * (field_half_x - pa_depth + line_hw), 0, line_hw, pa_half_y)
+                add_line(f'penalty-area-{side}-top', x_sign * (field_half_x - pa_depth / 2), pa_half_y - line_hw, pa_depth / 2, line_hw)
+                add_line(f'penalty-area-{side}-bottom', x_sign * (field_half_x - pa_depth / 2), line_hw - pa_half_y, pa_depth / 2, line_hw)
 
             # penalty spot
             add_spot(f'penalty-spot-{side}', x_sign * (field_half_x - field.penalty_spot_distance), 0)
@@ -599,7 +585,7 @@ class SoccerSimulation(BaseSimulation):
         x_sign = -1 if agent_id.team_id == TeamSide.LEFT.value else 1
         root_body = robot_spec.body('torso')
         root_body.pos[0] = x_sign * (2 * agent_id.player_no + 1)
-        root_body.pos[1] = (self.field.field_dim[1] / 2) + self.field.field_border
+        root_body.pos[1] = (self.field.field_dim[1] / 2) + self.field.min_field_border
         root_body.quat[0:4] = quat_from_axis_angle((0, 0, 1), -pi / 2)
 
         logger.debug('Spawn team #%d player #%02d @ (%.3f %.3f)', agent_id.team_id, agent_id.player_no, root_body.pos[0], root_body.pos[1])

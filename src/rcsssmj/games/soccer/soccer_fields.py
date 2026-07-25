@@ -75,11 +75,14 @@ class SoccerField:
     field_dim: tuple[float, float, float]
     """The soccer field dimensions, where positive x points towards the right goal, positive z towards the sky and positive y according to the right hand rule."""
 
+    field_stripes: float
+    """The number of grass stripes along the field (only used for visualization)."""
+
     line_width: float
     """The width of the field lines."""
 
-    field_border: float
-    """The size of the border around the field."""
+    min_field_border: float
+    """The minimum size of the border around the field."""
 
     goal_dim: tuple[float, float, float]
     """The inner soccer goal dimensions without posts and crossbar."""
@@ -126,8 +129,9 @@ class SoccerField:
     def __init__(
         self,
         field_dim: tuple[float, float, float],
+        field_stripes: float,
         line_width: float,
-        field_border: float,
+        min_field_border: float,
         goal_dim: tuple[float, float, float],
         goal_post_radius: float,
         goalie_area_dim: tuple[float, float],
@@ -139,8 +143,9 @@ class SoccerField:
         """Construct a new soccer field."""
 
         self.field_dim = field_dim
+        self.field_stripes = field_stripes
         self.line_width = line_width
-        self.field_border = field_border
+        self.min_field_border = min_field_border
         self.goal_dim = goal_dim
         self.goal_post_radius = goal_post_radius
         self.goalie_area_dim = goalie_area_dim
@@ -179,8 +184,9 @@ class FIFASoccerField(SoccerField):
 
         super().__init__(
             field_dim=(105, 68, 40),  # officially between 100 x 64 and 110 x 75 meters (105 x 68 is recommended) - z height is arbitrary
+            field_stripes=18,  # typical number of stripes on a full size field
             line_width=0.1,  # officially max width of 12cm, but at least the goal line has to match the diameter of the goal posts
-            field_border=3.0,
+            min_field_border=1.0,
             goal_dim=(1.6, 7.32, 2.44),  # could not find official specification of depth (x dimensions)
             goal_post_radius=0.05,  # officially max diameter of 12cm, but has to be the same as the goal line width
             goalie_area_dim=(5.5, 7.32 + 2 * 5.5),  # official size
@@ -200,8 +206,9 @@ class FIFA7vs7SoccerField(SoccerField):
 
         super().__init__(
             field_dim=(55, 36, 40),  # official  7vs7 measures - z height is arbitrary
+            field_stripes=14,
             line_width=0.1,  # officially max width of 12cm, but at least the goal line has to match the diameter of the goal posts
-            field_border=3.0,
+            min_field_border=1.0,
             goal_dim=(1, 3.66, 1.83),  # could not find official specification of depth (x dimensions)
             goal_post_radius=0.05,  # officially max diameter of 12cm, but has to be the same as the goal line width
             goalie_area_dim=(4, 7.3),  # adjusted from official penalty area size
@@ -221,8 +228,9 @@ class HSLSmall2026SoccerField(SoccerField):
 
         super().__init__(
             field_dim=(9, 6, 40),
+            field_stripes=8,
             line_width=0.05,
-            field_border=3.0,  # min. 1m
+            min_field_border=1.0,
             goal_dim=(0.75, 1.85, 1.25),  # depth: 0.5m - 1m, width: 1.8m - 1.9m, height: 1.2m - 1.3m
             goal_post_radius=0.035,  # 7cm - 12cm diameter (value selected to be as close to line width as possible)
             goalie_area_dim=(1, 3),
@@ -242,8 +250,9 @@ class HSLMiddle2026SoccerField(SoccerField):
 
         super().__init__(
             field_dim=(14, 9, 40),
+            field_stripes=14,
             line_width=0.05,
-            field_border=3.0,  # min. 1m
+            min_field_border=1.0,
             goal_dim=(0.95, 2.5, 1.7),  # depth: 0.7m - 1.2m, width: 2.4m - 2.6m, height: 1.5m - 1.9m
             goal_post_radius=0.035,  # 7cm - 12cm diameter (value selected to be as close to line width as possible)
             goalie_area_dim=(1, 4),
@@ -263,8 +272,9 @@ class HSLLarge2026SoccerField(SoccerField):
 
         super().__init__(
             field_dim=(22, 14, 40),
+            field_stripes=22,
             line_width=0.12,
-            field_border=3.0,  # min. 1m
+            min_field_border=1.0,
             goal_dim=(1.5, 2.85, 1.9),  # depth: 1m - 2m, width: 2.6m - 3.1m, height: 1.8m - 2m
             goal_post_radius=0.06,  # 7cm - 12cm diameter (value selected to match line width)
             goalie_area_dim=(1, 5),

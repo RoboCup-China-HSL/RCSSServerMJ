@@ -559,7 +559,7 @@ class SoccerReferee:
         y_side = -1 if self.game.ball.xpos[1] > 0 else 1
 
         x = 0.0
-        y = y_side * ((self.game.field.field_dim[1] / 2) + self.game.field.field_border)
+        y = y_side * ((self.game.field.field_dim[1] / 2) + self.game.field.min_field_border)
 
         # check for free space in 2m steps
         x_step = -2.0 if player.agent_id.team_id == TeamSide.LEFT.value else 2.0
