@@ -12,7 +12,7 @@
       <joint actuatorfrcrange="-6 6" armature="0.02"/>
     </default>
     <default class="jXS">
-      <joint actuatorfrcrange="-14 14" armature="0.001"/>
+      <joint actuatorfrcrange="-14 14" armature="0.01"/>
     </default>
     <default class="jS">
       <joint actuatorfrcrange="-20 20" armature="0.0565"/>
