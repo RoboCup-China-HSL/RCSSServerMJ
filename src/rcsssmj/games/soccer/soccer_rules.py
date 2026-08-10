@@ -25,6 +25,24 @@ class SoccerRuleBooks(Enum):
     SSIM_26 = 'ssim26'
     """2026 version of the RoboCup Soccer Simulation League competition rule book."""
 
+    HSL_SF_2026 = 'sf_26'
+    """The RoboCup HSL Small Foundation competition rule book used in 2026."""
+
+    HSL_SA_2026 = 'sa_26'
+    """The RoboCup HSL Small Advanced competition rule book used in 2026."""
+
+    HSL_MF_2026 = 'mf_26'
+    """The RoboCup HSL Middle Foundation competition rule book used in 2026."""
+
+    HSL_MA_2026 = 'ma_26'
+    """The RoboCup HSL Middle Advanced competition rule book used in 2026."""
+
+    HSL_LF_2026 = 'lf_26'
+    """The RoboCup HSL Large Foundation competition rule book used in 2026."""
+
+    HSL_LA_2026 = 'la_26'
+    """The RoboCup HSL Large Advanced competition rule book used in 2026."""
+
     @staticmethod
     def from_value(name: str) -> SoccerRuleBooks:
         """Fetch the enum entry corresponding to the given rule book name."""
@@ -38,6 +56,29 @@ class SoccerRuleBooks(Enum):
         return SoccerRuleBooks.UNKNOWN
 
 
+class TeamDivision(Enum):
+    """Enum specifying available HSL team divisions."""
+
+    SMALL = 'small'
+    """The HSL small division."""
+
+    MIDDLE = 'middle'
+    """The HSL middle division."""
+
+    LARGE = 'large'
+    """The HSL large division."""
+
+
+class TeamConfiguration(Enum):
+    """Enum specifying available HSL team configurations."""
+
+    FOUNDATION = 'foundation'
+    """The HSL foundation player configuration."""
+
+    ADVANCED = 'advanced'
+    """The HSL advanced player configuration."""
+
+
 def create_soccer_rule_book(name: str) -> SoccerRules:
     """Create the soccer rule book for the given name."""
 
@@ -45,6 +86,20 @@ def create_soccer_rule_book(name: str) -> SoccerRules:
 
     if name_id in (SoccerRuleBooks.SSIM_26, SoccerRuleBooks.SSIM):
         return SSim2026Rules()
+
+    # 2026
+    if name_id == SoccerRuleBooks.HSL_SF_2026:
+        return HSL2026Rules(TeamDivision.SMALL, TeamConfiguration.FOUNDATION)
+    if name_id == SoccerRuleBooks.HSL_SA_2026:
+        return HSL2026Rules(TeamDivision.SMALL, TeamConfiguration.ADVANCED)
+    if name_id == SoccerRuleBooks.HSL_MF_2026:
+        return HSL2026Rules(TeamDivision.MIDDLE, TeamConfiguration.FOUNDATION)
+    if name_id == SoccerRuleBooks.HSL_MA_2026:
+        return HSL2026Rules(TeamDivision.MIDDLE, TeamConfiguration.ADVANCED)
+    if name_id == SoccerRuleBooks.HSL_LF_2026:
+        return HSL2026Rules(TeamDivision.LARGE, TeamConfiguration.FOUNDATION)
+    if name_id == SoccerRuleBooks.HSL_LA_2026:
+        return HSL2026Rules(TeamDivision.LARGE, TeamConfiguration.ADVANCED)
 
     # cases: FIFA and UNKNOWN
     return FIFASoccerRules()
@@ -56,6 +111,9 @@ class SoccerRules:
 
     Note: Use default values from official FIFA rule book if there exists an equivalent rule. In all other cases try to choose sensible values which work in conjunction with the official FIFA rule book.
     """
+
+    ball_size: int = 5  # standard ball size for adult soccer is 5
+    """The size (category) of the ball."""
 
     max_team_size: int = 11  # officially 11 vs. 11 players
     """The maximum number of players per team."""
@@ -160,4 +218,52 @@ class SSim2026Rules(SoccerRules):
             half_time=5 * 60,
             extra_half_time=3 * 60,
             default_field_version=SoccerFieldVersions.FIFA_7_VS_7,
+        )
+
+
+@dataclass(frozen=True)
+class HSL2026Rules(SoccerRules):
+    """The official RoboCup HSL rule book used in 2026."""
+
+    def __init__(
+        self,
+        division: TeamDivision = TeamDivision.LARGE,
+        configuration: TeamConfiguration = TeamConfiguration.ADVANCED,
+    ) -> None:
+        """Construct a new HSL 2026 rule book for the given division and configuration.
+
+        Parameter
+        ---------
+        division: TeamDivision, default=TeamDivision.LARGE
+            The team division.
+
+        configuration: TeamConfiguration, default=TeamConfiguration.ADVANCED
+            The team configuration.
+        """
+
+        # defaults according to LARGE division
+        ball_size: int = 5
+        max_team_size: int = 3 if configuration == TeamConfiguration.FOUNDATION else 5
+        default_field_version: SoccerFieldVersions = SoccerFieldVersions.HSL_L_2026
+
+        if division == TeamDivision.SMALL:
+            ball_size = 2
+            max_team_size = 4 if configuration == TeamConfiguration.FOUNDATION else 7
+            default_field_version = SoccerFieldVersions.HSL_S_2026
+
+        elif division == TeamDivision.MIDDLE:
+            ball_size = 4  # 3 or 4
+            max_team_size = 3 if configuration == TeamConfiguration.FOUNDATION else 5
+            default_field_version = SoccerFieldVersions.HSL_M_2026
+
+        elif division != TeamDivision.LARGE:
+            msg = f'Invalid HSL team division for 2026: {division}'
+            raise ValueError(msg)
+
+        super().__init__(
+            ball_size=ball_size,
+            max_team_size=max_team_size,
+            half_time=10 * 60,
+            extra_half_time=5 * 60,
+            default_field_version=default_field_version,
         )
