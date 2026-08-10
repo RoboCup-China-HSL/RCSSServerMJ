@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Final
 
 import numpy as np
 
@@ -10,12 +10,18 @@ from rcsssmj.utils.mjutils import filter_agent_contacts_with
 class SoccerBall(SimObject):
     """The soccer ball object in simulation."""
 
-    def __init__(self) -> None:
-        """Construct a new soccer ball."""
+    def __init__(self, spec: Any) -> None:
+        """Construct a new soccer ball.
+
+        Parameter
+        ---------
+        spec: Any
+            The ball model specification.
+        """
 
         super().__init__('ball')
 
-        self._radius: float = 0.11
+        self.radius: Final[float] = spec.geom('ball').size[0].astype(np.float64)
         """The radius of the ball."""
 
         self._active_contact: AgentID | None = None
@@ -26,12 +32,6 @@ class SoccerBall(SimObject):
 
         self._contact_change: float | None = None
         """The timestep when the active agent contact changed last."""
-
-    @property
-    def radius(self) -> float:
-        """The radius of the ball."""
-
-        return self._radius
 
     @property
     def active_contact(self) -> AgentID | None:
@@ -50,19 +50,6 @@ class SoccerBall(SimObject):
         """The timestep when the agent contact changed last."""
 
         return self._contact_change
-
-    def init(self, mj_spec: Any, mj_model: Any, mj_data: Any, radius: float = 0.11) -> None:
-        """(Re-)Initialize the ball instance."""
-
-        self.bind(mj_model, mj_data)
-
-        # TODO: Fetch actual radius from model spec.
-
-        self._prev_xpos = self.xpos.astype(np.float64)
-        self._radius = radius
-        self._active_contact = None
-        self._last_contact = None
-        self._contact_change = None
 
     def _set_active_contact(self, contact: AgentID | None, sim_time: float) -> None:
         """Set the currently active agent contact.

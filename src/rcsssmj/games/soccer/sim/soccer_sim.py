@@ -92,7 +92,7 @@ class SoccerSimulation(BaseSimulation):
         self.game_state: Final[GameState] = GameState(initial_game_phase, play_time, initial_score)
         """The current soccer game state."""
 
-        self.ball: Final[SoccerBall] = SoccerBall()
+        self._ball: SoccerBall = None  # type: ignore
         """The soccer ball representation."""
 
         self._team_players: Final[Mapping[int, dict[int, SoccerAgent]]] = {
@@ -103,6 +103,12 @@ class SoccerSimulation(BaseSimulation):
 
         # set the game instance of the referee to this simulation
         self.referee.game = self
+
+    @property
+    def ball(self) -> SoccerBall:
+        """The soccer ball representation."""
+
+        return self._ball
 
     @property
     def left_players(self) -> Mapping[int, SoccerAgent]:
@@ -131,27 +137,30 @@ class SoccerSimulation(BaseSimulation):
 
     @property
     def sim_objects(self) -> Iterator[SimObject]:
-        return chain([self.ball], self._team_players[TeamSide.LEFT.value].values(), self._team_players[TeamSide.RIGHT.value].values())
+        return chain([self._ball], self._team_players[TeamSide.LEFT.value].values(), self._team_players[TeamSide.RIGHT.value].values())
 
     @property
     def sim_agents(self) -> Iterator[SoccerAgent]:
         return chain(self._team_players[TeamSide.LEFT.value].values(), self._team_players[TeamSide.RIGHT.value].values())
-
-    def init(self) -> bool:
-        # forward init call to parent
-        if not super().init():
-            return False
-
-        # initialize ball
-        self.ball.init(self._mj_spec, self._mj_model, self._mj_data)
-
-        return True
 
     def _create_world(self) -> Any | None:
         # load world specification
         world_spec = self.spec_provider.load_environment_spec('soccer', 'world')
         if world_spec is None:
             return None
+
+        # load ball specification
+        ball_spec = self.spec_provider.load_environment_spec('soccer', f'ball_{self.rules.ball_size}')
+        if ball_spec is None:
+            logger.warning('Specification for ball size "%d" not found!', self.rules.ball_size)
+            return None
+
+        # create ball representation
+        self._ball = SoccerBall(ball_spec)
+
+        # append ball to world
+        frame = world_spec.worldbody.add_frame()
+        frame.attach_body(ball_spec.body('ball'), '', '')
 
         # manipulate world to match field description
         def add_marker(name: str, x: float, y: float, z: float) -> Any:
@@ -828,7 +837,7 @@ class SoccerSimulation(BaseSimulation):
             The ball velocity.
         """
 
-        self.ball.place_at(pos, vel=vel)
+        self._ball.place_at(pos, vel=vel)
 
     def request_place_player(
         self,

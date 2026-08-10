@@ -26,10 +26,6 @@
     <!-- Material for the goal posts and nets. -->
     <material name="goal-post" rgba="0.8 0.8 0.8 1"/>
     <material name="goal-net" rgba="1 1 1 0.2"/>
-
-    <!-- Material for the ball. -->
-    <texture name="ball" type="cube" fileup="up.png" filedown="down.png" filefront="front.png" fileback="back.png" fileleft="left.png" fileright="right.png"/>
-    <material name="ball" texture="ball"/>
   </asset>
 
   <worldbody>
@@ -40,11 +36,5 @@
     <geom name="right-border"  class="visual" material="lr-border" pos="33 0 0"  size="1 24 40" type="plane"/>
     <geom name="top-border"    class="visual" material="tb-border" pos="0 25 0"  size="34 1 40" type="plane"/>
     <geom name="bottom-border" class="visual" material="tb-border" pos="0 -25 0" size="34 1 40" type="plane"/>
-
-    <body name="ball" pos="0 0 0.11">
-      <freejoint name="ball-root"/>
-      <site name='B-vismarker' pos='0 0 0'/>
-      <geom name="ball" pos="0 0 0" size="0.11" mass="0.41" friction="0.4 0.01 0.01" rgba="1 1 1 1" condim="6" priority="1" solref="-5000 -20" type="sphere" material="ball"/>
-    </body>
   </worldbody>
 </mujoco>

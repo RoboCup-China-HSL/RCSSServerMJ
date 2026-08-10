@@ -247,6 +247,10 @@ class BaseSimulation(ABC):
         # reset frame id
         self._frame_id = 0
 
+        # bind objects
+        for obj in self.sim_objects:
+            obj.bind(self._mj_model, self._mj_data)
+
         return True
 
     def shutdown(self) -> None:
