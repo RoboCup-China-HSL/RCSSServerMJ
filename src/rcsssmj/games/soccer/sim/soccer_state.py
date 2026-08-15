@@ -2,14 +2,15 @@ from typing import TYPE_CHECKING
 
 from rcsssmj.games.soccer.game_phase import GamePhase
 from rcsssmj.games.soccer.play_mode import PlayMode
+from rcsssmj.games.soccer.soccer_states import SetPlay
 from rcsssmj.games.teams import TeamSide
 
 if TYPE_CHECKING:
     from rcsssmj.sim.agent_id import AgentID
 
 
-class GameState:
-    """A game state."""
+class SoccerState:
+    """The soccer game state."""
 
     def __init__(
         self,
@@ -19,7 +20,7 @@ class GameState:
         *,
         sim_time: float = 0.0,
     ) -> None:
-        """Construct a new game state.
+        """Construct a new soccer game state.
 
         Parameter
         ---------

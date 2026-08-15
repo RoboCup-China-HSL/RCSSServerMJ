@@ -4,7 +4,7 @@ from typing import Protocol, runtime_checkable
 from rcsssmj.games.game import PGame
 from rcsssmj.games.soccer.sim.soccer_agent import SoccerAgent
 from rcsssmj.games.soccer.sim.soccer_ball import SoccerBall
-from rcsssmj.games.soccer.sim.soccer_game_state import GameState
+from rcsssmj.games.soccer.sim.soccer_state import SoccerState
 from rcsssmj.games.soccer.soccer_fields import SoccerField
 from rcsssmj.games.soccer.soccer_rules import SoccerRules
 from rcsssmj.games.teams import TeamSide
@@ -23,7 +23,7 @@ class PSoccerGame(PGame, Protocol):
         """The soccer game rule book."""
 
     @property
-    def game_state(self) -> GameState:
+    def game_state(self) -> SoccerState:
         """The current soccer game state."""
 
     @property
