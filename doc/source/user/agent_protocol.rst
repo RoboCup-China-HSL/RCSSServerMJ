@@ -363,7 +363,7 @@ The (soccer) game state perceptor.
 | :py:class:`rcsssmj.games.soccer.sim.soccer_perceptions.GameStatePerception`                        |
 +--------------------+-----------------+---------+---------------------------------------------------+
 
-Available game phases, game states and set-plays are specified in :py:class:`rcsssmj.games.soccer.soccer_states.GamePhase`, :py:class:`rcsssmj.games.soccer.soccer_states.GameState` and :py:class:`rcsssmj.games.soccer.soccer_states.SetPlays`.
+Available game phases, game states and set-plays are specified in :py:class:`rcsssmj.games.soccer.soccer_states.GamePhase`, :py:class:`rcsssmj.games.soccer.soccer_states.GameState` and :py:class:`rcsssmj.games.soccer.soccer_states.SetPlay`.
 
 Frequency
     Every cycle.
