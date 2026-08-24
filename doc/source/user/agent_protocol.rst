@@ -338,28 +338,32 @@ Game State Perceptor
 
 The (soccer) game state perceptor.
 
-+-----------------+-------+---------+---------------------------------------------------+
-| Perceptor       | Type  | Unit    | Description                                       |
-| Information     |       |         |                                                   |
-+=================+=======+=========+===================================================+
-| **name**        | str   |         | 'GS'                                              |
-+-----------------+-------+---------+---------------------------------------------------+
-| **play time**   | float | seconds | The current play time.                            |
-+-----------------+-------+---------+---------------------------------------------------+
-| **play mode**   | str   |         | The currently active play mode.                   |
-+-----------------+-------+---------+---------------------------------------------------+
-| **team left**   | str   |         | The name of the left team.                        |
-+-----------------+-------+---------+---------------------------------------------------+
-| **team right**  | str   |         | The name of the right team.                       |
-+-----------------+-------+---------+---------------------------------------------------+
-| **score left**  | int   | goals   | The score (number of goals) of the left team.     |
-+-----------------+-------+---------+---------------------------------------------------+
-| **score right** | int   | goals   | The score (number of goals) of the right team.    |
-+-----------------+-------+---------+---------------------------------------------------+
-| :py:class:`rcsssmj.games.soccer.sim.soccer_perceptions.GameStatePerception`           |
-+-----------------+-------+---------+---------------------------------------------------+
++--------------------+-----------------+---------+---------------------------------------------------+
+| Perceptor          | Type            | Unit    | Description                                       |
+| Information        |                 |         |                                                   |
++====================+=================+=========+===================================================+
+| **stopped**        | bool            |         | Game stopped flag.                                |
++--------------------+-----------------+---------+---------------------------------------------------+
+| **game phase**     | str             |         | The current game phase.                           |
++--------------------+-----------------+---------+---------------------------------------------------+
+| **state**          | str             |         | The currently active game state.                  |
++--------------------+-----------------+---------+---------------------------------------------------+
+| **set play**       | str             |         | The currently active set-play.                    |
++--------------------+-----------------+---------+---------------------------------------------------+
+| **kicking team**   | str             |         | The name of the kicking team (if existing).       |
++--------------------+-----------------+---------+---------------------------------------------------+
+| **remaining time** | int             | seconds | The remaining time for the current game phase.    |
++--------------------+-----------------+---------+---------------------------------------------------+
+| **secondary time** | int             | seconds | The secondary time.                               |
++--------------------+-----------------+---------+---------------------------------------------------+
+| **team1**          | TeamInformation |         | The secondary time.                               |
++--------------------+-----------------+---------+---------------------------------------------------+
+| **team2**          | teamInformation |         | The secondary time.                               |
++--------------------+-----------------+---------+---------------------------------------------------+
+| :py:class:`rcsssmj.games.soccer.sim.soccer_perceptions.GameStatePerception`                        |
++--------------------+-----------------+---------+---------------------------------------------------+
 
-Available play modes are specified in :py:class:`rcsssmj.games.soccer.play_mode.PlayMode`.
+Available game phases, game states and set-plays are specified in :py:class:`rcsssmj.games.soccer.soccer_states.GamePhase`, :py:class:`rcsssmj.games.soccer.soccer_states.GameState` and :py:class:`rcsssmj.games.soccer.soccer_states.SetPlays`.
 
 Frequency
     Every cycle.
@@ -368,19 +372,119 @@ Noise Model
     None.
 
 
+.. _agent-protocol_team-information:
+
+Team Information
+""""""""""""""""
+
+The (soccer) team information.
+
++------------------+------------------------+---------+-------------------------------------------------------+
+| Team             | Type                   | Unit    | Description                                           |
+| Information      |                        |         |                                                       |
++==================+========================+=========+=======================================================+
+| **name**         | str                    |         | The name of the team.                                 |
++------------------+------------------------+---------+-------------------------------------------------------+
+| **goalkeeper**   | int                    |         | The player number of the goalkeeper.                  |
++------------------+------------------------+---------+-------------------------------------------------------+
+| **score**        | int                    | goals   | The team score (number of goals during regular play). |
++------------------+------------------------+---------+-------------------------------------------------------+
+| **penalty shot** | int                    |         | Penalty shot counter.                                 |
++------------------+------------------------+---------+-------------------------------------------------------+
+| **single shots** | int (bit-field)        |         | Penalty shot success flags.                           |
++------------------+------------------------+---------+-------------------------------------------------------+
+| **players**      | [RobotInformation,...] |         | The list of player information.                       |
++------------------+------------------------+---------+-------------------------------------------------------+
+| :py:class:`rcsssmj.games.soccer.sim.soccer_perceptions.TeamInfo`                                            |
++------------------+------------------------+---------+-------------------------------------------------------+
+
+
+.. _agent-protocol_robot-information:
+
+Robot Information
+"""""""""""""""""
+
+The (soccer) robot information.
+
++---------------------------+-------+---------+---------------------------------------------------------------+
+| Robot                     | Type  | Unit    | Description                                                   |
+| Information               |       |         |                                                               |
++===========================+=======+=========+===============================================================+
+| **player no**             | int   |         | The player number.                                            |
++---------------------------+-------+---------+---------------------------------------------------------------+
+| **penalty**               | str   |         | The penalty state of the player.                              |
++---------------------------+-------+---------+---------------------------------------------------------------+
+| **time till unpenalized** | str   | seconds | Remaining seconds until the player will be unpenalized again. |
++---------------------------+-------+---------+---------------------------------------------------------------+
+| **cautions**              | int   |         | The number of cautions of the player.                         |
++---------------------------+-------+---------+---------------------------------------------------------------+
+| :py:class:`rcsssmj.games.soccer.sim.soccer_perceptions.RobotInfo`                                           |
++---------------------------+-------+---------+---------------------------------------------------------------+
+
+Available penalties are specified in :py:class:`rcsssmj.games.soccer.soccer_states.Penalty`.
+
+
 Message Format
 """"""""""""""
 
 S-Expression:
     .. code::
 
-        (GS (t <play time>) (pm <play mode>) (tl <team left>) (tr <team right>) (sl <score left>) (sr <score right>))
+        (GS [(stop)] (gp <game phase>) (s <state>) [(sp <set play>)] [(kt <kicking team>)] (rt <remaining time>) [(st <secondary time>)] <team1> <team2>)
 
-    Example message:
+    Team Information:
+        .. code::
+
+            (TI (n <team name>) (gk <goalkeeper>) (s <score>) [(ps <penalty shot> <single shots>)] <players>)
+
+    Robot Information:
+        .. code::
+
+            (RI (id <player no>) [(p <penalty> <time till unpenalized>)] [(c <cautions>)])
+
+    Example message 1:
 
     .. code::
 
-        (GS (t 231.52) (pm PlayOn) (tl teamBlue) (tr teamRed) (sl 2) (sr 1))
+        (GS (stop)
+            (gp first_half)
+            (s playing)
+            (sp throw_in)
+            (kt teamRed)
+            (rt 532)
+            (st 45)
+            (TI (n teamRed)
+                (gk 1)
+                (s 0)
+                (RI (id 1))
+                (RI (id 2))
+                (RI (id 3) (c 1)))
+            (TI (n teamBlue)
+                (gk 1)
+                (s 0)
+                (RI (id 1))
+                (RI (id 2))
+                (RI (id 3))))
+
+    Example message 2:
+
+    .. code::
+
+        (GS (gp first_half)
+            (s playing)
+            (rt 465)
+            (TI (n teamRed)
+                (gk 1)
+                (s 0)
+                (RI (id 1) (p illegal_positioning 24))
+                (RI (id 2))
+                (RI (id 4) (c 1)))
+            (TI (n teamBlue)
+                (gk 6)
+                (s 1)
+                (RI (id 9))
+                (RI (id 6))
+                (RI (id 11))))
 
 
 .. _agent-protocol_vision-perceptor:

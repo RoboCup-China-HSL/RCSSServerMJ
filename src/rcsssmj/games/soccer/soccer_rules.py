@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
+from typing import TYPE_CHECKING
 
-from rcsssmj.games.soccer.game_phase import GamePhase
 from rcsssmj.games.soccer.soccer_fields import SoccerFieldVersions
+from rcsssmj.games.soccer.soccer_states import GamePhase, Penalty, SetPlay
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +110,37 @@ def create_soccer_rule_book(name: str) -> SoccerRules:
 
 
 @dataclass(frozen=True)
+class SetPlayParams:
+    """Set-play parameter."""
+
+    ready_duration: float = 0
+    """The duration of the ready phase."""
+
+    setup_duration: float = 0
+    """The duration of the stop / set phase."""
+
+    duration: float = 0
+    """The time to execute the set play."""
+
+    direct: bool = True
+    """Flag if the set-play is direct (the team executing the set-play is allowed to score without a second ball contact)."""
+
+
+@dataclass(frozen=True)
+class PenaltyParams:
+    """Penalty parameter."""
+
+    duration: float = 0
+    """The base duration of the penalty."""
+
+    incremental: bool = False
+    """Flag if the penalty is incremental, increasing its duration with each previous incremental penalty of a team."""
+
+    inplace: bool = False
+    """Flag if the penalty is a in-place penalty or a standard removal penalty."""
+
+
+@dataclass(frozen=True)
 class SoccerRules:
     """Rule book for soccer games.
 
@@ -130,29 +165,55 @@ class SoccerRules:
     penalty_shooting_time: int = 60  # unofficial - 60 seconds per penalty kick
     """The duration (in seconds) of a penalty kick / shooting."""
 
-    kick_off_time: int = 15  # unofficial - use negative values for disabling
-    """The time (in seconds) the kick-off team has exclusive access to the ball."""
+    # fmt: off
+    penalties: Mapping[Penalty, PenaltyParams] = field(
+        default_factory=lambda: {
+            Penalty.NONE:                       PenaltyParams(duration=0,  incremental=False, inplace=False),
+            Penalty.ILLEGAL_POSITIONING:        PenaltyParams(duration=45, incremental=False, inplace=False),
+            Penalty.MOTION_IN_SET:              PenaltyParams(duration=15, incremental=False, inplace=True),
+            Penalty.MOTION_IN_STOP:             PenaltyParams(duration=45, incremental=True , inplace=False),
+            Penalty.LOCAL_GAME_STUCK:           PenaltyParams(duration=45, incremental=False, inplace=False),
+            Penalty.INCAPABLE_ROBOT:            PenaltyParams(duration=45, incremental=False, inplace=False),
+            # Penalty.PICK_UP:                    PenaltyParams(duration=45, incremental=False, inplace=False),
+            Penalty.BALL_HOLDING:               PenaltyParams(duration=45, incremental=True , inplace=False),
+            Penalty.LEAVING_THE_FIELD:          PenaltyParams(duration=45, incremental=True , inplace=False),
+            Penalty.PLAYING_WITH_ARMS_HANDS:    PenaltyParams(duration=45, incremental=True , inplace=False),
+            Penalty.PUSHING:                    PenaltyParams(duration=45, incremental=True , inplace=False),
+            Penalty.CAUTIONED:                  PenaltyParams(duration=45, incremental=True , inplace=False),
+            Penalty.SENT_OFF:                   PenaltyParams(duration=0,  incremental=False, inplace=False),
+            Penalty.SUBSTITUTE:                 PenaltyParams(duration=0,  incremental=False, inplace=False),
+        }
+    )
+    """The penalties parameter map."""
+    # fmt: on
 
-    throw_in_time: int = 15  # unofficial - use negative values for disabling
-    """The time (in seconds) the throw-in team has exclusive access to the ball."""
+    penalty_duration_increment: float = 10
+    """The additional penalty duration for each previous incremental penalty of a team."""
 
-    corner_kick_time: int = 15  # unofficial - use negative values for disabling
-    """The time (in seconds) the corner-kick team has exclusive access to the ball."""
+    # fmt: off
+    set_plays: Mapping[SetPlay, SetPlayParams] = field(
+        default_factory=lambda: {
+            SetPlay.NONE:               SetPlayParams(),
+            SetPlay.KICK_OFF:           SetPlayParams(ready_duration=45, setup_duration=5, duration=10, direct=False),  # DT-Rule / Touch outside center circle
+            SetPlay.DIRECT_FREE_KICK:   SetPlayParams(ready_duration=0,  setup_duration=5, duration=45, direct=True ),
+            SetPlay.INDIRECT_FREE_KICK: SetPlayParams(ready_duration=0,  setup_duration=5, duration=45, direct=False),
+            SetPlay.PENALTY_KICK:       SetPlayParams(ready_duration=45, setup_duration=5, duration=60, direct=True ),  # DT-Rule
+            SetPlay.THROW_IN:           SetPlayParams(ready_duration=0,  setup_duration=5, duration=45, direct=False),  # DT-Rule
+            SetPlay.GOAL_KICK:          SetPlayParams(ready_duration=0,  setup_duration=5, duration=45, direct=True ),  # DT-Rule
+            SetPlay.CORNER_KICK:        SetPlayParams(ready_duration=0,  setup_duration=5, duration=45, direct=True ),
+        }
+    )
+    """The set-play parameter map."""
+    # fmt: on
 
-    goal_kick_time: int = 15  # unofficial - use negative values for disabling
-    """The time (in seconds) the goal-kick team has exclusive access to the ball."""
+    min_players_for_double_touch: int = 3
+    """The minimum number of players in a team to enforce the double touch rules after a set-play."""
 
-    free_kick_time: int = 15  # unofficial - use negative values for disabling
-    """The time (in seconds) the free-kick team has exclusive access to the ball."""
+    penalty_shots: int = 3
+    """The number of regular penalty shots each team takes in a penalty shoot-out."""
 
-    direct_free_kick_time: int = 15  # unofficial - use negative values for disabling
-    """The time (in seconds) the direct-free-kick team has exclusive access to the ball."""
-
-    goal_pause_time: int = 3  # unofficial
-    """The time (in seconds) to "pause" the game after a goal before switching to kick-off play mode for the opposite team."""
-
-    throw_in_wait_time: int = 1  # unofficial
-    """The time (in seconds) to referee will wait after the ball left the field before switching to throw-in play mode."""
+    sudden_death_penalty_shots: int = 3
+    """The number of sudden death penalty shots that each team can take before a coin is tossed."""
 
     default_field_version: SoccerFieldVersions = SoccerFieldVersions.FIFA  # official
     """The default field version to use with the rule book."""

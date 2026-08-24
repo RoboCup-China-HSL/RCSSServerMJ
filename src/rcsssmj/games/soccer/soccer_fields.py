@@ -93,8 +93,8 @@ class SoccerField:
     goalie_area_dim: tuple[float, float]
     """The dimensions of the goalie area."""
 
-    penalty_area_dim: tuple[float, float] | None
-    """The dimensions of the penalty area (if existing)."""
+    penalty_area_dim: tuple[float, float]
+    """The dimensions of the penalty area."""
 
     corner_area_radius: float
     """The radius of the corner area."""
@@ -120,10 +120,10 @@ class SoccerField:
     right_goalie_area: AABB2D
     """The right goalie area."""
 
-    left_penalty_area: AABB2D | None
+    left_penalty_area: AABB2D
     """The left penalty area."""
 
-    right_penalty_area: AABB2D | None
+    right_penalty_area: AABB2D
     """The right penalty area."""
 
     def __init__(
@@ -135,7 +135,7 @@ class SoccerField:
         goal_dim: tuple[float, float, float],
         goal_post_radius: float,
         goalie_area_dim: tuple[float, float],
-        penalty_area_dim: tuple[float, float] | None,
+        penalty_area_dim: tuple[float, float],
         corner_area_radius: float,
         penalty_spot_distance: float,
         center_circle_radius: float,
@@ -166,13 +166,9 @@ class SoccerField:
         self.left_goalie_area = AABB2D(-field_half_x, -field_half_x + goalie_area_dim[0], -ga_half_y, ga_half_y)
         self.right_goalie_area = AABB2D(field_half_x - goalie_area_dim[0], field_half_x, -ga_half_y, ga_half_y)
 
-        if penalty_area_dim is not None:
-            pa_half_y = penalty_area_dim[1] / 2
-            self.left_penalty_area = AABB2D(-field_half_x, -field_half_x + penalty_area_dim[0], -pa_half_y, pa_half_y)
-            self.right_penalty_area = AABB2D(field_half_x - penalty_area_dim[0], field_half_x, -pa_half_y, pa_half_y)
-        else:
-            self.left_penalty_area = None
-            self.right_penalty_area = None
+        pa_half_y = penalty_area_dim[1] / 2
+        self.left_penalty_area = AABB2D(-field_half_x, -field_half_x + penalty_area_dim[0], -pa_half_y, pa_half_y)
+        self.right_penalty_area = AABB2D(field_half_x - penalty_area_dim[0], field_half_x, -pa_half_y, pa_half_y)
 
 
 @dataclass

@@ -1,635 +1,256 @@
 import logging
-from itertools import chain
-from math import pi, sqrt
-from typing import cast
+from typing import TYPE_CHECKING
 
-from rcsssmj.games.soccer.play_mode import PlayMode
-from rcsssmj.games.soccer.sim.soccer_agent import SoccerAgent
 from rcsssmj.games.soccer.sim.soccer_game import PSoccerGame
+from rcsssmj.games.soccer.sim.soccer_referee_commands import CornerKickCommand, FinishHalfCommand, GoalCommand, GoalKickCommand, KickOffCommand, PenalizeCommand, ThrowInCommand
+from rcsssmj.games.soccer.sim.soccer_referee_context import RefereeContext, RefereeTimer
+from rcsssmj.games.soccer.soccer_states import GamePhase, GameState, Penalty, SetPlay
 from rcsssmj.games.teams import TeamSide
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
 
 logger = logging.getLogger(__name__)
 
 
-class SoccerReferee:
+class SoccerReferee(RefereeContext):
     """A referee, applying soccer game rules."""
 
-    def __init__(self, game: PSoccerGame | None = None) -> None:
-        """Create a new soccer referee.
+    def __init__(self) -> None:
+        """Create a new soccer referee."""
+
+        super().__init__()
+
+        self._set_play_placement_rules: Mapping[SetPlay, Callable[[], None]] = {
+            SetPlay.KICK_OFF: self._check_kick_off_placing,
+            SetPlay.DIRECT_FREE_KICK: self._check_free_kick_placing,
+            SetPlay.INDIRECT_FREE_KICK: self._check_free_kick_placing,
+            SetPlay.PENALTY_KICK: self._check_penalty_kick_placing,
+            SetPlay.THROW_IN: self._check_free_kick_placing,
+            SetPlay.GOAL_KICK: self._check_goal_kick_placing,
+            SetPlay.CORNER_KICK: self._check_free_kick_placing,
+        }
+        """Dictionary of placement rules for the different set-plays."""
+
+    def init(self, game: PSoccerGame) -> None:
+        """Initialize referee.
 
         Parameter
         ---------
-        game: PSoccerGame | None, default=None
-            The soccer game instance to referee. If ``None``, the game instance must be injected from externally before calling any method of the referee.
+        game: PSoccerGame
+            The soccer game to referee.
         """
 
-        # MYPY-HACK: The game instance may initially be `None` but will be automatically injected in this case by the simulation (cast is used to silence mypy while preventing repetitive `None` checks)
-        self.game: PSoccerGame = cast(PSoccerGame, game)
-        """The soccer game instance to referee."""
+        # store game reference
+        self._game = game
 
-        self._did_act: bool = False
-        """Flag if the referee has already taken a decision in this referee cycle."""
-
-    def reset(self) -> None:
-        """Reinitialize the referee."""
-
-        # init referee state
-        self._did_act = False
+        # setup game timer
+        if self._game.state.phase != GamePhase.PENALTY_SHOOTOUT:
+            remaining_play_time = self.game.rules.get_end_time_for(self.game.state.phase) - self.game.state.play_time
+            self.play_timer = RefereeTimer(
+                duration=remaining_play_time,
+                cmd_at_zero=FinishHalfCommand(),
+            )
+        else:
+            # TODO: Setup game timer for penalty shootout.
+            pass
 
     def is_beaming_allowed(self) -> bool:
         """Check if an agent is allowed to beam in the current game state."""
 
-        return self.game.game_state.play_mode in (PlayMode.BEFORE_KICK_OFF, PlayMode.GOAL_LEFT, PlayMode.GOAL_RIGHT)
-
-    def kick_off(self, team_side: TeamSide | int) -> None:
-        """Instruct kickoff for the given team.
-
-        Parameter
-        ---------
-        team_side: TeamSide | int
-            The team side for which to give the kick off.
-        """
-
-        if not isinstance(team_side, TeamSide):
-            team_side = TeamSide.from_id(team_side)
-
-        self._did_act = True
-
-        self.game.game_state.set_play_mode_for_team(team_side, PlayMode.KICK_OFF_LEFT, PlayMode.KICK_OFF_RIGHT)
-        self.game.game_state.agent_na_touch_ball = None
-        self.game.game_state.team_na_score = team_side
-
-        self.game.ball.drop_at(0, 0)
-
-    def play_on(self) -> None:
-        """Instruct the normal progressing of the game."""
-
-        self._did_act = True
-        self.game.game_state.set_play_mode(PlayMode.PLAY_ON)
-
-    def throw_in(self, team_side: TeamSide) -> None:
-        """Instruct a throw in for the given team.
-
-        Parameter
-        ---------
-        team_side: TeamSide
-            The team side for which to give the throw in.
-        """
-
-        self._did_act = True
-
-        self.game.game_state.set_play_mode_for_team(team_side, PlayMode.THROW_IN_LEFT, PlayMode.THROW_IN_RIGHT)
-        self.game.game_state.agent_na_touch_ball = None
-        self.game.game_state.team_na_score = None
-
-        y = self.game.field.field_area.min_y if self.game.ball.xpos[1] < 0 else self.game.field.field_area.max_y
-        self.game.ball.drop_at(self.game.ball.xpos[0], y)
-
-    def corner_kick(self, team_side: TeamSide) -> None:
-        """Instruct corner kick for the given team.
-
-        Parameter
-        ---------
-        team_side: TeamSide
-            The team side for which to give the corner kick.
-        """
-
-        self._did_act = True
-
-        self.game.game_state.set_play_mode_for_team(team_side, PlayMode.CORNER_KICK_LEFT, PlayMode.CORNER_KICK_RIGHT)
-        self.game.game_state.agent_na_touch_ball = None
-        self.game.game_state.team_na_score = None
-
-        x = self.game.field.field_area.max_x if team_side == TeamSide.LEFT else self.game.field.field_area.min_x
-        y = self.game.field.field_area.min_y if self.game.ball.xpos[1] < 0 else self.game.field.field_area.max_y
-        self.game.ball.drop_at(x, y)
-
-    def goal_kick(self, team_side: TeamSide) -> None:
-        """Instruct goal kick for the given team.
-
-        Parameter
-        ---------
-        team_side: TeamSide
-            The team side for which to give the goal kick.
-        """
-
-        self._did_act = True
-
-        self.game.game_state.set_play_mode_for_team(team_side, PlayMode.GOAL_KICK_LEFT, PlayMode.GOAL_KICK_RIGHT)
-        self.game.game_state.agent_na_touch_ball = None
-        self.game.game_state.team_na_score = None
-
-        drop_pos = self.game.field.left_goalie_area.center() if team_side == TeamSide.LEFT else self.game.field.right_goalie_area.center()
-        self.game.ball.drop_at(drop_pos[0], drop_pos[1])
-
-    def offsite(self, team_side: TeamSide) -> None:
-        """Offsite state for the given team.
-
-        Parameter
-        ---------
-        team_side: TeamSide
-            The team side for which to give the offside.
-        """
-
-        self._did_act = True
-        self.game.game_state.set_play_mode_for_team(team_side, PlayMode.OFFSIDE_LEFT, PlayMode.OFFSIDE_RIGHT)
-
-    def game_over(self) -> None:
-        """Instruct the end of the game."""
-
-        self._did_act = True
-
-        self.game.game_state.set_play_mode(PlayMode.GAME_OVER)
-        self.game.game_state.agent_na_touch_ball = None
-        self.game.game_state.team_na_score = None
-
-        self.game.ball.reset_contacts()
-
-    def goal(self, team_side: TeamSide) -> None:
-        """Count a goal for the given team and set the play mode accordingly.
-
-        Parameter
-        ---------
-        team_side: TeamSide
-            The team side for which to give the goal.
-        """
-
-        self._did_act = True
-
-        self.game.game_state.goal(team_side)
-
-    def free_kick(self, team_side: TeamSide) -> None:
-        """Instruct an indirect free kick for the given team.
-
-        Parameter
-        ---------
-        team_side: TeamSide
-            The team side for which to give the free kick.
-        """
-
-        self._did_act = True
-
-        self.game.game_state.set_play_mode_for_team(team_side, PlayMode.FREE_KICK_LEFT, PlayMode.FREE_KICK_RIGHT)
-        self.game.game_state.agent_na_touch_ball = None
-        self.game.game_state.team_na_score = team_side
-
-        self.game.ball.drop()
-
-    def direct_free_kick(self, team_side: TeamSide) -> None:
-        """Instruct a direct free kick for the given team.
-
-        Parameter
-        ---------
-        team_side: TeamSide
-            The team side for which to give the direct free kick.
-        """
-
-        self._did_act = True
-
-        self.game.game_state.set_play_mode_for_team(team_side, PlayMode.DIRECT_FREE_KICK_LEFT, PlayMode.DIRECT_FREE_KICK_RIGHT)
-        self.game.game_state.agent_na_touch_ball = None
-        self.game.game_state.team_na_score = None
-
-        self.game.ball.drop()
-
-    def penalty_kick(self, team_side: TeamSide) -> None:
-        """Instruct a penalty kick for the given team.
-
-        Parameter
-        ---------
-        team_side: TeamSide
-            The team side for which to give the penalty kick.
-        """
-
-        self._did_act = True
-
-        self.game.game_state.set_play_mode_for_team(team_side, PlayMode.PENALTY_KICK_LEFT, PlayMode.PENALTY_KICK_RIGHT)
-        self.game.game_state.agent_na_touch_ball = None
-        self.game.game_state.team_na_score = None
-
-        penalty_spot_x = self.game.field.field_area.max_x - self.game.field.penalty_spot_distance
-        self.game.ball.drop_at(-penalty_spot_x if team_side == TeamSide.LEFT else penalty_spot_x)
-
-    def penalty_shoot(self, team_side: TeamSide) -> None:
-        """Instruct a penalty shoot for the given team.
-
-        Parameter
-        ---------
-        team_side: TeamSide
-            The team side for which to give the penalty shoot.
-        """
-
-        self._did_act = True
-        self.game.game_state.set_play_mode_for_team(team_side, PlayMode.PENALTY_SHOOT_LEFT, PlayMode.PENALTY_SHOOT_RIGHT)
-        # TODO: place ball for penalty-shoot
-
-    def drop_ball(self, pos: tuple[float, float] | None = None) -> None:
-        """Drop the ball at the specified position and instruct the normal progressing of the game.
-
-        Parameter
-        ---------
-        pos: tuple[float, float] | None, default=None
-            The position at which to drop the ball or none, to drop it at its current location.
-        """
-
-        self._did_act = True
-        if pos is not None:
-            self.game.ball.drop_at(pos[0], pos[1])
-        else:
-            self.game.ball.drop()
-        # TODO: cause relocation of all agents nearby the ball (within a radius defined here)
-
-        self.game.game_state.set_play_mode(PlayMode.PLAY_ON)
+        return self.game.state.state == GameState.INITIAL
 
     def referee(self) -> None:
         """Referee the current game situation."""
 
-        # update game state times
-        self.game.game_state.update(self.game.sim_time, progress_play_time=self.game.game_state.play_mode not in (PlayMode.BEFORE_KICK_OFF, PlayMode.GAME_OVER))
+        # fetch time delta
+        dt = self._game.timestep
 
-        # check game over
-        if self.game.game_state.play_time >= self.game.rules.get_end_time_for(self.game.game_state.phase):
-            self.game_over()
-            return
+        # progress play time
+        if self._game.state.state not in (GameState.INITIAL, GameState.FINISHED):
+            self._game.state.progress_play_time(dt)
 
-        # check for rule violations
-        self._check_fouls()
-
-        # automatically progress play mode based on timeouts, object locations and action triggers
-        self._check_timeouts()
-        self._check_location_triggers()
-        self._check_contact_triggers()
-
-        # penalize misplaced players (according to play mode restrictions)
-        self._penalize_misplaced_players()
-
-        # reset decision flag
-        self._did_act = False
-
-    def _check_fouls(self) -> None:
-        """Check fouls / violations of game rules."""
-
-        active_ball_contact = self.game.ball.active_contact
-        last_ball_contact = self.game.ball.last_contact
-        last_ball_contact_change = self.game.ball.contact_change
-        agent_na_touch_ball = self.game.game_state.agent_na_touch_ball
-        sim_time = self.game.game_state.sim_time
-
-        # check no score rule
-        if self.game.game_state.team_na_score is not None and active_ball_contact is not None and last_ball_contact is not None:
-            self.game.game_state.team_na_score = None
-
-        # check double-touch rule
-        if agent_na_touch_ball is not None and active_ball_contact is not None and last_ball_contact is not None:
-            if agent_na_touch_ball == last_ball_contact and agent_na_touch_ball == active_ball_contact:
-                if last_ball_contact_change is not None and sim_time - last_ball_contact_change > 1:
-                    self.free_kick(TeamSide.get_opposing_side(agent_na_touch_ball.team_id))
+            if self.play_timer is not None:
+                cmd = self.play_timer.tick(dt)
+                if cmd is not None:
+                    cmd.execute(self)
                     return
-            else:
-                self.game.game_state.agent_na_touch_ball = None
 
-    def _check_timeouts(self) -> None:
-        """Check timeouts (kick-off time, throw-in time, etc.) for the current play mode."""
+        # progress primary or secondary timer and check secondary trigger condition (if existing)
+        if self.primary_timer is not None:
+            # game is stopped --> progress primary timer
+            cmd = self.primary_timer.tick(dt)
+            if cmd is not None:
+                cmd.execute(self)
+            elif self.setup_ball_pos is not None:
+                # TODO: Interpolate ball position based on timer progress (0 - 50% --> free ball movement; 50 - 100% interpolate towards target).
+                self._game.ball.drop_at(*self.setup_ball_pos)
 
-        if self._did_act:
-            # the referee has already taken a decision in this simulation cycle
-            return
+        elif not self._game.state.stopped:
+            # game is running --> progress secondary and penalty timers if existing and check game trigger
+            if self.secondary_timer is not None:
+                cmd = self.secondary_timer.tick(dt)
+                if cmd is not None:
+                    cmd.execute(self)
+                elif self.secondary_trigger is not None:
+                    self.secondary_trigger.evaluate(self)
 
-        pm = self.game.game_state.play_mode
+            elif self.secondary_trigger is not None:
+                self.secondary_trigger.evaluate(self)
 
-        if pm == PlayMode.PLAY_ON:
-            # shortcut, as remaining rules only apply to other states than play-on
-            return
+            for timer in list(self.penalty_timers.values()):
+                cmd = timer.tick(dt)
+                if cmd is not None:
+                    cmd.execute(self)
 
-        def check_timeout(timeout: int, *play_modes: PlayMode) -> bool:
-            """Helper function for checking a play mode specific timeout."""
-            return timeout >= 0 and pm in play_modes and self.game.game_state.get_play_mode_age() > timeout
+        # check that penalized robots didn't move
+        self._check_penalized_movement()
 
-        # check kick-off, throw-in, corner-kick and free-kick times
-        if (
-            check_timeout(self.game.rules.kick_off_time, PlayMode.KICK_OFF_LEFT, PlayMode.KICK_OFF_RIGHT)
-            or check_timeout(self.game.rules.throw_in_time, PlayMode.THROW_IN_LEFT, PlayMode.THROW_IN_RIGHT)
-            or check_timeout(self.game.rules.corner_kick_time, PlayMode.CORNER_KICK_LEFT, PlayMode.CORNER_KICK_RIGHT)
-            or check_timeout(self.game.rules.free_kick_time, PlayMode.FREE_KICK_LEFT, PlayMode.FREE_KICK_RIGHT)
-            or check_timeout(self.game.rules.direct_free_kick_time, PlayMode.DIRECT_FREE_KICK_LEFT, PlayMode.DIRECT_FREE_KICK_RIGHT)
-        ):
-            self.play_on()
-            return
+        # check ball in field
+        if not self._game.state.stopped and self._game.state.state == GameState.PLAYING:
+            self._check_ball_in_field()
 
-        # check goal-kick times
-        if check_timeout(self.game.rules.goal_kick_time, PlayMode.GOAL_KICK_LEFT):
-            # drop ball at a corner of the left goalie area
-            self.drop_ball((self.game.field.left_goalie_area.max_x, self.game.field.left_goalie_area.max_y))
-            return
+        # apply player placement rules
+        if self._game.state.state in (GameState.SET, GameState.PLAYING):
+            if not self._game.state.stopped:
+                # apply set-play placement rule
+                set_play_placement_rule = self._set_play_placement_rules.get(self._game.state.set_play)
+                if set_play_placement_rule is not None:
+                    set_play_placement_rule()
 
-        if check_timeout(self.game.rules.goal_kick_time, PlayMode.GOAL_KICK_RIGHT):
-            self.drop_ball((self.game.field.right_goalie_area.min_x, self.game.field.right_goalie_area.max_y))
-            return
+            # apply anti crowding in own goal area rule
+            self._check_crowding()
 
-        # check goal pause time
-        if pm == PlayMode.GOAL_LEFT and self.game.game_state.get_play_mode_age() > self.game.rules.goal_pause_time:
-            self.kick_off(TeamSide.RIGHT)
-            return
+    def _check_penalized_movement(self) -> None:
+        """Enforce no movement while penalized rule."""
 
-        if pm == PlayMode.GOAL_RIGHT and self.game.game_state.get_play_mode_age() > self.game.rules.goal_pause_time:
-            self.kick_off(TeamSide.LEFT)
-            return
+        # TODO: Implement me...
 
-    def _check_location_triggers(self) -> None:
-        """Check location triggers (ball leaving the field in play-on, leaving the goalie-area in goal-kick, etc.) for the current play mode."""
+    def _check_ball_in_field(self) -> None:
+        """Check if the ball has left the playing field."""
 
-        if self._did_act:
-            # the referee has already taken a decision in this simulation cycle
-            return
-
-        pm = self.game.game_state.play_mode
-
-        if pm in (PlayMode.GOAL_LEFT, PlayMode.GOAL_RIGHT):
-            # no location triggers in goal states
-            return
+        field = self._game.field
+        ball_pos = self._game.ball.xpos
 
         # check left goal
-        if self.game.field.left_goal_box.contains(self.game.ball.xpos[0], self.game.ball.xpos[1], self.game.ball.xpos[2]):
-            if pm == PlayMode.GOAL_KICK_LEFT:
-                # drop ball at a corner of the left goalie area
-                self.drop_ball((self.game.field.left_goalie_area.max_x, self.game.field.left_goalie_area.max_y))
-            elif self.game.game_state.team_na_score == TeamSide.RIGHT:
-                self.goal_kick(TeamSide.LEFT)
+        if field.left_goal_box.contains(ball_pos[0], ball_pos[1], ball_pos[2]):
+            if self.team_na_own_score == TeamSide.LEFT:
+                CornerKickCommand(TeamSide.RIGHT).execute(self)
+            elif self.team_na_score == TeamSide.RIGHT:
+                GoalKickCommand(TeamSide.LEFT).execute(self)
             else:
-                self.goal(TeamSide.RIGHT)
+                GoalCommand(TeamSide.RIGHT).execute(self)
             return
 
         # check right goal
-        if self.game.field.right_goal_box.contains(self.game.ball.xpos[0], self.game.ball.xpos[1], self.game.ball.xpos[2]):
-            if pm == PlayMode.GOAL_KICK_RIGHT:
-                # drop ball at a corner of the left goalie area
-                self.drop_ball((self.game.field.right_goalie_area.min_x, self.game.field.right_goalie_area.max_y))
-            elif self.game.game_state.team_na_score == TeamSide.LEFT:
-                self.goal_kick(TeamSide.RIGHT)
+        if field.right_goal_box.contains(ball_pos[0], ball_pos[1], ball_pos[2]):
+            if self.team_na_own_score == TeamSide.RIGHT:
+                CornerKickCommand(TeamSide.LEFT).execute(self)
+            elif self.team_na_score == TeamSide.LEFT:
+                GoalKickCommand(TeamSide.RIGHT).execute(self)
             else:
-                self.goal(TeamSide.LEFT)
+                GoalCommand(TeamSide.LEFT).execute(self)
             return
 
         # check if the ball left the field
-        if not self.game.field.field_area.contains(self.game.ball.xpos[0], self.game.ball.xpos[1]):
+        if not field.field_area.contains(ball_pos[0], ball_pos[1]):
             agent_contact = self.game.ball.get_most_recent_contact()
-            last_team_contact = TeamSide.UNKNOWN if agent_contact is None else TeamSide.from_id(agent_contact.team_id)
+            last_team_contact_side = TeamSide.LEFT if agent_contact is None else self.game.get_team_for_agent(agent_contact).side
 
-            if self.game.ball.xpos[0] < self.game.field.field_area.min_x:
+            if ball_pos[0] < field.field_area.min_x:
                 # corner-kick right / goal-kick left
-                if last_team_contact == TeamSide.LEFT:
-                    self.corner_kick(TeamSide.RIGHT)
+                if last_team_contact_side == TeamSide.LEFT:
+                    CornerKickCommand(TeamSide.RIGHT).execute(self)
                 else:
-                    self.goal_kick(TeamSide.LEFT)
+                    GoalKickCommand(TeamSide.LEFT).execute(self)
 
-            elif self.game.ball.xpos[0] > self.game.field.field_area.max_x:
+            elif ball_pos[0] > field.field_area.max_x:
                 # corner-kick left / goal-kick right
-                if last_team_contact == TeamSide.RIGHT:
-                    self.corner_kick(TeamSide.LEFT)
+                if last_team_contact_side == TeamSide.RIGHT:
+                    CornerKickCommand(TeamSide.LEFT).execute(self)
                 else:
-                    self.goal_kick(TeamSide.RIGHT)
+                    GoalKickCommand(TeamSide.RIGHT).execute(self)
 
-            # elif self.game.ball.xpos[1] < -self.game.field.field_area.min_y or self.game.ball.xpos[1] > self.game.field.field_area.max_y:
+            # elif ball_pos[1] < -field.field_area.min_y or ball_pos[1] > field.field_area.max_y:
             else:
                 # throw-in
-                self.throw_in(TeamSide.get_opposing_side(last_team_contact))
+                ThrowInCommand(TeamSide.get_opposing_side(last_team_contact_side))
 
             return
 
-        # check if ball left the goalie area on goal-kick
-        if (pm == PlayMode.GOAL_KICK_LEFT and not self.game.field.left_goalie_area.contains(self.game.ball.xpos[0], self.game.ball.xpos[1])) or (
-            pm == PlayMode.GOAL_KICK_RIGHT and not self.game.field.right_goalie_area.contains(self.game.ball.xpos[0], self.game.ball.xpos[1])
-        ):
-            self.play_on()
-            return
+    def _check_kick_off_placing(self) -> None:
+        """Check player placement for kick-off.
 
-    def _check_contact_triggers(self) -> None:
-        """Check contact action triggers (touching the ball in kick-off, throw-in, etc.) for the current play mode."""
-
-        if self._did_act:
-            # the referee has already taken a decision in this simulation cycle
-            return
-
-        if self.game.ball.active_contact is None:
-            # no action trigger
-            return
-
-        pm = self.game.game_state.play_mode
-
-        if pm == PlayMode.PLAY_ON:
-            # shortcut, as remaining rules only apply to other states than play-on
-            return
-
-        # kick-off, throw-in, corner-kick and free kicks
-        if pm in (
-            PlayMode.KICK_OFF_LEFT,
-            PlayMode.KICK_OFF_RIGHT,
-            PlayMode.THROW_IN_LEFT,
-            PlayMode.THROW_IN_RIGHT,
-            PlayMode.CORNER_KICK_LEFT,
-            PlayMode.CORNER_KICK_RIGHT,
-            PlayMode.FREE_KICK_LEFT,
-            PlayMode.FREE_KICK_RIGHT,
-            PlayMode.DIRECT_FREE_KICK_LEFT,
-            PlayMode.DIRECT_FREE_KICK_RIGHT,
-        ):
-            if len(self.game.get_players(self.game.ball.active_contact.team_id)) > 1:
-                self.game.game_state.agent_na_touch_ball = self.game.ball.active_contact
-
-            self.play_on()
-            return
-
-    def _penalize_misplaced_players(self) -> None:
-        """Check if players are within areas they are not allowed in and, in case, penalize them accordingly."""
-
-        pm = self.game.game_state.play_mode
-
-        if pm == PlayMode.KICK_OFF_LEFT:
-            self._check_placement_for_kick_off_left()
-
-        elif pm == PlayMode.KICK_OFF_RIGHT:
-            self._check_placement_for_kick_off_right()
-
-        elif pm == PlayMode.GOAL_KICK_LEFT:
-            self._check_placement_for_goal_kick_left()
-
-        elif pm == PlayMode.GOAL_KICK_RIGHT:
-            self._check_placement_for_goal_kick_right()
-
-        elif pm in (PlayMode.THROW_IN_LEFT, PlayMode.CORNER_KICK_LEFT, PlayMode.FREE_KICK_LEFT, PlayMode.DIRECT_FREE_KICK_LEFT):
-            self._check_placement_for_free_kick_left()
-
-        elif pm in (PlayMode.THROW_IN_RIGHT, PlayMode.CORNER_KICK_RIGHT, PlayMode.FREE_KICK_RIGHT, PlayMode.DIRECT_FREE_KICK_RIGHT):
-            self._check_placement_for_free_kick_right()
-
-    def _check_placement_for_kick_off_left(self) -> None:
-        """Penalize all players of the left team that are on the right side and all players of the right team that are on the left side or within the middle circle."""
-
-        cc_radius = self.game.field.center_circle_radius
-        kickoff_agent = None
-        kickoff_agent_dist = cc_radius
-        for agent in self.game.left_players.values():
-            if agent.xpos[0] > 0:
-                # agent is in opponent half --> check if it is the closest agent to the center
-                dist_to_center = sqrt(agent.xpos[0] ** 2 + agent.xpos[1] ** 2)
-                if dist_to_center > kickoff_agent_dist:
-                    # not kickoff agent or outside the center circle --> penalize
-                    self._penalize(agent)
-                else:
-                    # closer to center as the kickoff agent --> penalize previously considered kickoff agent
-                    if kickoff_agent is not None:
-                        self._penalize(kickoff_agent)
-
-                    kickoff_agent = agent
-                    kickoff_agent_dist = dist_to_center
-
-        for agent in self.game.right_players.values():
-            if agent.xpos[0] < 0 or sqrt(agent.xpos[0] ** 2 + agent.xpos[1] ** 2) < cc_radius:
-                self._penalize(agent)
-
-    def _check_placement_for_kick_off_right(self) -> None:
-        """Penalize all players of the left team that are on the right side or within the middle circle and all players of the right team that are on the left side."""
-
-        cc_radius = self.game.field.center_circle_radius
-        for agent in self.game.left_players.values():
-            if agent.xpos[0] > 0 or sqrt(agent.xpos[0] ** 2 + agent.xpos[1] ** 2) < cc_radius:
-                self._penalize(agent)
-
-        kickoff_agent = None
-        kickoff_agent_dist = cc_radius
-        for agent in self.game.right_players.values():
-            if agent.xpos[0] < 0:
-                # agent is in opponent half --> check if it is the closest agent to the center
-                dist_to_center = sqrt(agent.xpos[0] ** 2 + agent.xpos[1] ** 2)
-                if dist_to_center > kickoff_agent_dist:
-                    # not kickoff agent or outside the center circle --> penalize
-                    self._penalize(agent)
-                else:
-                    # closer to center as the kickoff agent --> penalize previously considered kickoff agent
-                    if kickoff_agent is not None:
-                        self._penalize(kickoff_agent)
-
-                    kickoff_agent = agent
-                    kickoff_agent_dist = dist_to_center
-
-    def _check_placement_for_goal_kick_left(self) -> None:
-        """Penalize all players of the right team that are within the left goalie area."""
-
-        area = self.game.field.left_goalie_area
-
-        for agent in self.game.right_players.values():
-            if area.contains(agent.xpos[0], agent.xpos[1]):
-                self._penalize(agent)
-
-    def _check_placement_for_goal_kick_right(self) -> None:
-        """Penalize all players of the left team that are within the right goalie area."""
-
-        area = self.game.field.right_goalie_area
-
-        for agent in self.game.left_players.values():
-            if area.contains(agent.xpos[0], agent.xpos[1]):
-                self._penalize(agent)
-
-    def _check_placement_for_free_kick_left(self) -> None:
-        """Penalize all players of the right team that are within the center circle radius to the ball."""
-
-        ball_x = self.game.ball.xpos[0]
-        ball_y = self.game.ball.xpos[1]
-        cc_radius = self.game.field.center_circle_radius
-
-        for agent in self.game.right_players.values():
-            if sqrt((agent.xpos[0] - ball_x) ** 2 + (agent.xpos[1] - ball_y) ** 2) < cc_radius:
-                self._penalize(agent)
-
-    def _check_placement_for_free_kick_right(self) -> None:
-        """Penalize all players of the left team that are within the center circle radius to the ball."""
-
-        ball_x = self.game.ball.xpos[0]
-        ball_y = self.game.ball.xpos[1]
-        cc_radius = self.game.field.center_circle_radius
-
-        for agent in self.game.left_players.values():
-            if sqrt((agent.xpos[0] - ball_x) ** 2 + (agent.xpos[1] - ball_y) ** 2) < cc_radius:
-                self._penalize(agent)
-
-    def _penalize(self, player: SoccerAgent) -> None:
-        """Penalize the given player."""
-
-        # choose upper / lower field border based on ball position
-        y_side = -1 if self.game.ball.xpos[1] > 0 else 1
-
-        x = 0.0
-        y = y_side * ((self.game.field.field_dim[1] / 2) + self.game.field.min_field_border)
-
-        # check for free space in 2m steps
-        x_step = -2.0 if player.agent_id.team_id == TeamSide.LEFT.value else 2.0
-        is_occupied = True
-        while is_occupied:
-            x += x_step
-
-            # check location for collisions
-            # TODO: Extract other player locations once and vectorize distance calculations (should be more efficient even if the python for-loop may be early aborted).
-            for agent in chain(self.game.left_players.values(), self.game.right_players.values()):
-                if agent != player and sqrt((agent.xpos[0] - x) ** 2 + (agent.xpos[1] - y) ** 2) < 1.0:
-                    # other player is occupying the location already
-                    break
-            else:
-                is_occupied = False
-
-        player.drop_at(x, y, -pi * y_side / 2)
-
-
-class KickChallengeReferee(SoccerReferee):
-    """A referee, applying soccer game rules for a kick-challenge."""
-
-    def __init__(self, game: PSoccerGame | None = None) -> None:
-        """Create a new kick challenge referee.
-
-        Parameter
-        ---------
-        game: PSoccerGame | None, default=None
-            The soccer game instance to referee. If ``None``, the game instance must be injected from externally before calling any method of the referee.
+        During a kick-off the following placement rules apply:
+        - All players of the defending team must be within their own half and outside the center circle
+        - All players of the attacking team must be within their own half except for the kicking player, which is allowed to be in the opponent half within the center circle.
         """
 
-        super().__init__(game)
+        if self._game.state.kicking_team is None:
+            return
 
-        self._start_time: float = -1
-        """The time at which to automatically start the game."""
+        attacking_side = self._game.state.kicking_team
+        defending_side = TeamSide.get_opposing_side(attacking_side)
+        cc_radius = self._game.field.center_circle_radius**2
 
-    def reset(self) -> None:
-        super().reset()
+        kickoff_agent = None
+        kickoff_agent_dist = cc_radius
+        for agent in self._game.get_team_for_side(attacking_side).players.values():
+            in_opponent_half = (agent.xpos[0] > 0) if attacking_side == TeamSide.LEFT else (agent.xpos[0] < 0)
+            if in_opponent_half:
+                # agent is in opponent half --> check if it is the closest agent to the center
+                dist_to_center = agent.xpos[0] ** 2 + agent.xpos[1] ** 2
+                if dist_to_center > kickoff_agent_dist:
+                    # not kick-off agent or outside the center circle --> penalize
+                    PenalizeCommand(agent.agent_id, Penalty.ILLEGAL_POSITIONING).execute(self)
+                else:
+                    # closer to center as the kick-off agent --> penalize previously considered kick-off agent
+                    if kickoff_agent is not None:
+                        PenalizeCommand(kickoff_agent.agent_id, Penalty.ILLEGAL_POSITIONING).execute(self)
 
-        self._start_time = -1
+                    kickoff_agent = agent
+                    kickoff_agent_dist = dist_to_center
 
-    def referee(self) -> None:
-        # check if an agent is connected
-        if self._start_time < 0 and len(self.game.get_players(TeamSide.LEFT)) > 0:
-            self._start_time = self.game.game_state.sim_time + 2
+        for agent in self._game.get_team_for_side(defending_side).players.values():
+            in_opponent_half = (agent.xpos[0] > 0) if defending_side == TeamSide.LEFT else (agent.xpos[0] < 0)
+            if in_opponent_half or agent.xpos[0] ** 2 + agent.xpos[1] ** 2 < cc_radius:
+                PenalizeCommand(agent.agent_id, Penalty.ILLEGAL_POSITIONING).execute(self)
 
-        # automatically kick-off left 2 seconds after the first agent connected
-        if self.game.game_state.play_mode == PlayMode.BEFORE_KICK_OFF and self._start_time >= 0 and self._start_time <= self.game.game_state.sim_time:
-            self.kick_off(TeamSide.LEFT)
+    def _check_free_kick_placing(self) -> None:
+        """Check player placement for free-kicks.
 
-        # forward to base class
-        super().referee()
+        During a free-kick all players of the defending team must be at least the center circle radius away from the ball.
+        """
 
-        # calculate challenge score
-        if self.game.game_state.play_mode != PlayMode.GAME_OVER:
-            score = int((self.game.ball.xpos[0] - abs(self.game.ball.xpos[1])) * 100)
-            self.game.game_state.set_score(TeamSide.LEFT, score)
+        if self.setup_ball_pos is None or self._game.state.kicking_team is None:
+            return
 
-    def _check_fouls(self) -> None:
-        # disable no score rule
-        self.game.game_state.team_na_score = None
+        cc_radius = self._game.field.center_circle_radius**2
+        for agent in self._game.get_team_for_side(TeamSide.get_opposing_side(self._game.state.kicking_team)).players.values():
+            if (agent.xpos[0] - self.setup_ball_pos[0]) ** 2 + (agent.xpos[1] - self.setup_ball_pos[1]) ** 2 < cc_radius:
+                PenalizeCommand(agent.agent_id, Penalty.ILLEGAL_POSITIONING).execute(self)
 
-        # check double-touch rule
-        if self.game.ball.active_contact is not None and self.game.ball.active_contact == self.game.ball.last_contact:
-            self.game_over()
+    def _check_goal_kick_placing(self) -> None:
+        """Check player placement for goal-kicks.
 
-    def _check_location_triggers(self) -> None:
-        # no location triggers in challenge
-        return
+        During a goal-kick all players of the defending team must be outside the penalty area of the attacking team.
+        """
 
-    def _penalize_misplaced_players(self) -> None:
-        # no misplacement of agents in challenges
-        return
+        if self._game.state.kicking_team is None:
+            return
+
+        penalty_area = self._game.field.left_penalty_area if self._game.state.kicking_team == TeamSide.LEFT else self._game.field.right_penalty_area
+        for agent in self._game.get_team_for_side(TeamSide.get_opposing_side(self._game.state.kicking_team)).players.values():
+            if penalty_area.contains(agent.xpos[0], agent.xpos[1]):
+                PenalizeCommand(agent.agent_id, Penalty.ILLEGAL_POSITIONING).execute(self)
+
+    def _check_penalty_kick_placing(self) -> None:
+        """Check player placement for penalty-kicks."""
+
+        # TODO: Implement me...
+
+    def _check_crowding(self) -> None:
+        """Check anti crowding in own goalie area rule."""
+
+        # TODO: Implement me...

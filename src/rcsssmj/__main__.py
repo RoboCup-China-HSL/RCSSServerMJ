@@ -3,12 +3,12 @@ import logging
 import signal
 from types import FrameType
 
-from rcsssmj.games.soccer.game_phase import GamePhase
 from rcsssmj.games.soccer.server.soccer_server import SoccerSimServer
 from rcsssmj.games.soccer.sim.soccer_referee import SoccerReferee
 from rcsssmj.games.soccer.sim.soccer_sim import SoccerSimulation
 from rcsssmj.games.soccer.soccer_fields import SoccerFieldVersions, create_soccer_field
 from rcsssmj.games.soccer.soccer_rules import SoccerRuleBooks, create_soccer_rule_book
+from rcsssmj.games.soccer.soccer_states import GamePhase
 
 # ---------- LOGGING CONFIG ----------
 # console handler
@@ -37,7 +37,7 @@ def soccer_sim() -> None:
 
     rule_books = [str(book.value) for book in SoccerRuleBooks if book != SoccerRuleBooks.UNKNOWN]
     field_versions = [str(version.value) for version in SoccerFieldVersions if version != SoccerFieldVersions.UNKNOWN]
-    game_phases = [phase.value for phase in GamePhase]
+    game_phases = list(range(len(GamePhase)))
 
     # fmt: off
     # server arguments
@@ -50,12 +50,12 @@ def soccer_sim() -> None:
     parser.add_argument('--render',     help='Start internal monitor viewer.',      default=True,        action=argparse.BooleanOptionalAction)
 
     # simulator / game arguments
-    parser.add_argument('--field',       help='The soccer field version.',                                                                type=str, choices=field_versions)
-    parser.add_argument('--rules',       help='The soccer rule book.',                                default=SoccerRuleBooks.SSIM.value, type=str, choices=rule_books)
-    parser.add_argument('--phase',       help='The game phase (0=first  half, 1=second half, etc.).', default=0,                          type=int, choices=game_phases)
-    parser.add_argument('--time',        help='The initial play time in seconds.',                                                        type=float)
-    parser.add_argument('--score-left',  help='The initial score for the left team.',                 default=0,                          type=int)
-    parser.add_argument('--score-right', help='The initial score for the right team.',                default=0,                          type=int)
+    parser.add_argument('--field',       help='The soccer field version.',                                                                       type=str, choices=field_versions)
+    parser.add_argument('--rules',       help='The soccer rule book.',                                default=SoccerRuleBooks.HSL_LA_2026.value, type=str, choices=rule_books)
+    parser.add_argument('--phase',       help='The game phase (0=first  half, 1=second half, etc.).', default=0,                                 type=int, choices=game_phases)
+    parser.add_argument('--time',        help='The initial play time in seconds.',                                                               type=float)
+    parser.add_argument('--score-left',  help='The initial score for the left team.',                 default=0,                                 type=int)
+    parser.add_argument('--score-right', help='The initial score for the right team.',                default=0,                                 type=int)
     # fmt: on
 
     args = parser.parse_args()
@@ -64,7 +64,7 @@ def soccer_sim() -> None:
     rule_book = create_soccer_rule_book(args.rules)
     soccer_field = create_soccer_field(rule_book.default_field_version.value if args.field is None else args.field)
     referee = SoccerReferee()
-    initial_game_phase = GamePhase.from_value(args.phase)
+    initial_game_phase = GamePhase.from_index(args.phase)
 
     # create simulation
     sim = SoccerSimulation(

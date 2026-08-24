@@ -165,9 +165,9 @@ class MujocoMonitor(SimMonitor):
         elif key == glfw.KEY_TAB:
             self.camera_mode_target = next(self.camera_mode_iter)
         elif key == glfw.KEY_K:
-            self._command_queue.put(KickOffCommand(0))
+            self._command_queue.put(KickOffCommand('left'))
         elif key == glfw.KEY_J:
-            self._command_queue.put(KickOffCommand(1))
+            self._command_queue.put(KickOffCommand('right'))
         elif key == glfw.KEY_B:
             self._command_queue.put(DropBallCommand())
 

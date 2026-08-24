@@ -1,23 +1,25 @@
 import contextlib
 import logging
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from itertools import chain
-from math import cos, degrees, pi, sin
+from math import ceil, cos, degrees, pi, sin
 from typing import Any, Final
 
 import mujoco
 import numpy as np
 
-from rcsssmj.games.soccer.game_phase import GamePhase
 from rcsssmj.games.soccer.sim.soccer_agent import SoccerAgent
 from rcsssmj.games.soccer.sim.soccer_ball import SoccerBall
-from rcsssmj.games.soccer.sim.soccer_perceptions import GameStatePerception
+from rcsssmj.games.soccer.sim.soccer_perceptions import GameStatePerception, RobotInfo, TeamInfo
 from rcsssmj.games.soccer.sim.soccer_referee import SoccerReferee
+from rcsssmj.games.soccer.sim.soccer_referee_commands import KickOffCommand
 from rcsssmj.games.soccer.sim.soccer_state import SoccerState
 from rcsssmj.games.soccer.sim.soccer_state_info import SoccerEnvironmentInformation, SoccerGameInformation
+from rcsssmj.games.soccer.sim.soccer_team import SoccerTeam
 from rcsssmj.games.soccer.soccer_fields import SoccerField
 from rcsssmj.games.soccer.soccer_rules import FIFASoccerRules, SoccerRules
-from rcsssmj.games.teams import TeamSide
+from rcsssmj.games.soccer.soccer_states import GamePhase, SetPlay
+from rcsssmj.games.teams import PTeamSideMapping, TeamID, TeamSide, TeamSideMapping
 from rcsssmj.sim.agent_id import AgentID
 from rcsssmj.sim.agent_params import PAgentParameter
 from rcsssmj.sim.commands import MonitorCommand
@@ -89,20 +91,27 @@ class SoccerSimulation(BaseSimulation):
         # determine initial play time
         play_time = initial_play_time if initial_play_time is not None else self.rules.get_start_time_for(initial_game_phase)
 
-        self.game_state: Final[SoccerState] = SoccerState(initial_game_phase, play_time, initial_score)
+        self.state: Final[SoccerState] = SoccerState(initial_game_phase, play_time)
         """The current soccer game state."""
 
         self._ball: SoccerBall = None  # type: ignore
         """The soccer ball representation."""
 
-        self._team_players: Final[Mapping[int, dict[int, SoccerAgent]]] = {
-            TeamSide.LEFT.value: {},
-            TeamSide.RIGHT.value: {},
-        }
-        """The list of active team players."""
+        self._team_side_mapping: Final[TeamSideMapping] = TeamSideMapping(home_side=TeamSide.LEFT)
+        """The mapping from team ids to team sides."""
 
-        # set the game instance of the referee to this simulation
-        self.referee.game = self
+        self.home_team: Final[SoccerTeam] = SoccerTeam(TeamID.HOME, self._team_side_mapping, None, initial_score[0])
+        """The "home" team."""
+
+        self.away_team: Final[SoccerTeam] = SoccerTeam(TeamID.AWAY, self._team_side_mapping, None, initial_score[1])
+        """The "away" team."""
+
+    def init(self) -> bool:
+        if super().init():
+            self.referee.init(self)
+            return True
+
+        return False
 
     @property
     def ball(self) -> SoccerBall:
@@ -111,37 +120,83 @@ class SoccerSimulation(BaseSimulation):
         return self._ball
 
     @property
-    def left_players(self) -> Mapping[int, SoccerAgent]:
-        """The active soccer player representations of the left team."""
+    def left_team(self) -> SoccerTeam:
+        """The team currently playing on the left side."""
 
-        return self._team_players[TeamSide.LEFT.value]
+        return self.home_team if self.home_team.side == TeamSide.LEFT else self.away_team
 
     @property
-    def right_players(self) -> Mapping[int, SoccerAgent]:
-        """The active soccer player representations of the right team."""
+    def right_team(self) -> SoccerTeam:
+        """The team currently playing on the right side."""
 
-        return self._team_players[TeamSide.RIGHT.value]
+        return self.home_team if self.home_team.side == TeamSide.RIGHT else self.away_team
 
-    def get_players(self, side: TeamSide | int) -> Mapping[int, SoccerAgent]:
-        """Return the active soccer player representations for the team corresponding to the given side.
+    @property
+    def side_mapping(self) -> PTeamSideMapping:
+        """The team side mapping."""
+
+        return self._team_side_mapping
+
+    def get_team_for_agent(self, agent_id: AgentID) -> SoccerTeam:
+        """Return the team corresponding to the given agent id.
 
         Parameter
         ---------
-        side: TeamSide | int
-            The team side or side id for which to return the players.
+        agent_id: AgentID
+            The agent id.
         """
 
-        side = side.value if isinstance(side, TeamSide) else side
+        return self.home_team if agent_id.team_id == TeamID.HOME.value else self.away_team
 
-        return self._team_players[side]
+    def get_team_for_id(self, team_id: TeamID) -> SoccerTeam:
+        """Return the team corresponding to the given team id.
+
+        Parameter
+        ---------
+        team_id: TeamID
+            The team id.
+        """
+
+        return self.home_team if team_id == TeamID.HOME else self.away_team
+
+    def get_team_for_side(self, side: TeamSide) -> SoccerTeam:
+        """Return the team corresponding to the given team side.
+
+        Parameter
+        ---------
+        side: TeamSide
+            The team side.
+        """
+
+        return self.home_team if self.home_team.side == side else self.away_team
+
+    def switch_sides(self, *, spawn: bool = True) -> None:
+        """Switch the team sides.
+
+        Parameter
+        ---------
+        spawn: bool, default=True
+            If ``True`` all players will be re-spawned in their new own half, if ``False`` player positions are unchanged.
+        """
+
+        # switch side mapping
+        self._team_side_mapping.switch_sides()
+
+        # mirror x-position of agent spawn positions
+        for agent in self.sim_agents:
+            root_body = agent.spec.body(agent.root_body_name)
+            root_body.pos[0] = -root_body.pos[0]
+
+            if spawn:
+                agent.drop_at(root_body.pos[0], root_body.pos[1], -pi / 2)
 
     @property
     def sim_objects(self) -> Iterator[SimObject]:
-        return chain([self._ball], self._team_players[TeamSide.LEFT.value].values(), self._team_players[TeamSide.RIGHT.value].values())
+        return chain([self._ball], self.home_team.players.values(), self.away_team.players.values())
 
     @property
     def sim_agents(self) -> Iterator[SoccerAgent]:
-        return chain(self._team_players[TeamSide.LEFT.value].values(), self._team_players[TeamSide.RIGHT.value].values())
+        return chain(self.home_team.players.values(), self.away_team.players.values())
 
     def _create_world(self) -> Any | None:
         # load world specification
@@ -181,6 +236,9 @@ class SoccerSimulation(BaseSimulation):
 
         goalie_area_x = field_half_x - self.field.goalie_area_dim[0]
         goalie_area_half_y = self.field.goalie_area_dim[1] / 2
+
+        pen_area_x = field_half_x - self.field.penalty_area_dim[0]
+        pen_area_half_y = self.field.penalty_area_dim[1] / 2
 
         line_hw = self.field.line_width / 2  # line half width
 
@@ -394,19 +452,15 @@ class SoccerSimulation(BaseSimulation):
         add_marker('t_rlga', field_half_x - line_hw, line_hw - goalie_area_half_y, 0)  # T-junction: right lower goalie area
 
         # penalty area markers
-        if self.field.penalty_area_dim is not None:
-            pen_area_x = field_half_x - self.field.penalty_area_dim[0]
-            pen_area_half_y = self.field.penalty_area_dim[1] / 2
+        add_marker('l_lupa', -line_hw - pen_area_x, pen_area_half_y - line_hw, 0)  # L-junction: left upper penalty area
+        add_marker('l_llpa', -line_hw - pen_area_x, line_hw - pen_area_half_y, 0)  # L-junction: left lower penalty area
+        add_marker('l_rupa',  line_hw + pen_area_x, pen_area_half_y - line_hw, 0)  # L-junction: right upper penalty area
+        add_marker('l_rlpa',  line_hw + pen_area_x, line_hw - pen_area_half_y, 0)  # L-junction: right lower penalty area
 
-            add_marker('l_lupa', -line_hw - pen_area_x, pen_area_half_y - line_hw, 0)  # L-junction: left upper penalty area
-            add_marker('l_llpa', -line_hw - pen_area_x, line_hw - pen_area_half_y, 0)  # L-junction: left lower penalty area
-            add_marker('l_rupa',  line_hw + pen_area_x, pen_area_half_y - line_hw, 0)  # L-junction: right upper penalty area
-            add_marker('l_rlpa',  line_hw + pen_area_x, line_hw - pen_area_half_y, 0)  # L-junction: right lower penalty area
-
-            add_marker('t_lupa', line_hw - field_half_x, pen_area_half_y - line_hw, 0)  # T-junction: left upper penalty area
-            add_marker('t_llpa', line_hw - field_half_x, line_hw - pen_area_half_y, 0)  # T-junction: left lower penalty area
-            add_marker('t_rupa', field_half_x - line_hw, pen_area_half_y - line_hw, 0)  # T-junction: right upper penalty area
-            add_marker('t_rlpa', field_half_x - line_hw, line_hw - pen_area_half_y, 0)  # T-junction: right lower penalty area
+        add_marker('t_lupa', line_hw - field_half_x, pen_area_half_y - line_hw, 0)  # T-junction: left upper penalty area
+        add_marker('t_llpa', line_hw - field_half_x, line_hw - pen_area_half_y, 0)  # T-junction: left lower penalty area
+        add_marker('t_rupa', field_half_x - line_hw, pen_area_half_y - line_hw, 0)  # T-junction: right upper penalty area
+        add_marker('t_rlpa', field_half_x - line_hw, line_hw - pen_area_half_y, 0)  # T-junction: right lower penalty area
         # fmt: on
 
         # add the (purely visual) field line markings
@@ -510,13 +564,12 @@ class SoccerSimulation(BaseSimulation):
             add_line(f'goalie-area-{side}-top', x_sign * (field_half_x - ga_depth / 2), ga_half_y - line_hw, ga_depth / 2, line_hw)
             add_line(f'goalie-area-{side}-bottom', x_sign * (field_half_x - ga_depth / 2), line_hw - ga_half_y, ga_depth / 2, line_hw)
 
-            # penalty area (not present on every field version)
-            if field.penalty_area_dim is not None:
-                pa_depth = field.penalty_area_dim[0]
-                pa_half_y = field.penalty_area_dim[1] / 2
-                add_line(f'penalty-area-{side}-front', x_sign * (field_half_x - pa_depth + line_hw), 0, line_hw, pa_half_y)
-                add_line(f'penalty-area-{side}-top', x_sign * (field_half_x - pa_depth / 2), pa_half_y - line_hw, pa_depth / 2, line_hw)
-                add_line(f'penalty-area-{side}-bottom', x_sign * (field_half_x - pa_depth / 2), line_hw - pa_half_y, pa_depth / 2, line_hw)
+            # penalty area
+            pa_depth = field.penalty_area_dim[0]
+            pa_half_y = field.penalty_area_dim[1] / 2
+            add_line(f'penalty-area-{side}-front', x_sign * (field_half_x - pa_depth + line_hw), 0, line_hw, pa_half_y)
+            add_line(f'penalty-area-{side}-top', x_sign * (field_half_x - pa_depth / 2), pa_half_y - line_hw, pa_depth / 2, line_hw)
+            add_line(f'penalty-area-{side}-bottom', x_sign * (field_half_x - pa_depth / 2), line_hw - pa_half_y, pa_depth / 2, line_hw)
 
             # penalty spot
             add_spot(f'penalty-spot-{side}', x_sign * (field_half_x - field.penalty_spot_distance), 0)
@@ -558,40 +611,46 @@ class SoccerSimulation(BaseSimulation):
             # player number is out of range --> report failure
             return None
 
-        # update known team names
-        self.game_state.update_team_names(params.team_name)
-
-        # fetch team side for agent
-        team_id = self.game_state.get_team_side(params.team_name).value
-
-        if not TeamSide.is_valid(team_id):
+        # fetch team for agent
+        team = self.home_team
+        if self.home_team.name == params.team_name:
+            team = self.home_team
+        elif self.away_team.name == params.team_name:
+            team = self.away_team
+        elif self.home_team.name is None:
+            self.home_team.name = params.team_name
+            team = self.home_team
+        elif self.away_team.name is None:
+            self.away_team.name = params.team_name
+            team = self.away_team
+        else:
             # player could not be assigned to a participating team --> report failure
             return None
 
         # check if a player with the same player number of the agent is already present in the game
-        if params.player_no in self._team_players[team_id]:
+        if params.player_no in team.players:
             # a player with the given player number already exists in the given team --> report failure
             return None
 
         # check if the new player would exceed the maximum number of allowed players per team
-        if len(self._team_players[team_id]) >= self.rules.max_team_size:
+        if len(team.players) >= self.rules.max_team_size:
             # adding the player would violate the maximum number of allowed players for the given team --> report failure
             return None
 
-        agent_id = AgentID(team_id, params.player_no)
+        agent_id = AgentID(team.team_id.value, params.player_no)
 
         # append new player to team dict
         player = SoccerAgent(agent_id, params.team_name, robot_spec, self)
-        self._team_players[team_id][params.player_no] = player
+        team.players[params.player_no] = player
 
         # set team color and spawn position
-        team_rgba = [0, 0, 1, 1] if team_id == TeamSide.LEFT.value else [1, 0, 0, 1]
+        team_rgba = [0, 0, 1, 1] if team.team_id == TeamID.HOME else [1, 0, 0, 1]
         robot_spec.material('team').rgba = team_rgba
 
         # add a jersey number badge if the robot model has a 'jersey' placeholder site
         self._apply_jersey_number(robot_spec, params.player_no, team_rgba)
 
-        x_sign = -1 if agent_id.team_id == TeamSide.LEFT.value else 1
+        x_sign = -1 if team.side == TeamSide.LEFT else 1
         root_body = robot_spec.body('torso')
         root_body.pos[0] = x_sign * (2 * agent_id.player_no + 1)
         root_body.pos[1] = (self.field.field_dim[1] / 2) + self.field.min_field_border
@@ -715,9 +774,10 @@ class SoccerSimulation(BaseSimulation):
         self._detach_agent(player)
 
         # remove agent from game
-        if TeamSide.is_valid(player.agent_id.team_id):
+        team_id = TeamID.from_id(player.agent_id.team_id)
+        if team_id is not None:
             with contextlib.suppress(KeyError):
-                del self._team_players[player.agent_id.team_id][player.agent_id.player_no]
+                del self.get_team_for_id(team_id).players[player.agent_id.player_no]
 
         logger.info('Player %s left the game.', player)
 
@@ -729,13 +789,38 @@ class SoccerSimulation(BaseSimulation):
         self.referee.referee()
 
     def _generate_game_state_perception(self) -> Perception:
+        kicking_team = None if self.state.kicking_team is None else self.get_team_for_side(self.state.kicking_team).name
+
         return GameStatePerception(
-            play_time=self.game_state.play_time,
-            play_mode=self.game_state.play_mode.value,
-            team_left=self.game_state.get_team_name(TeamSide.LEFT),
-            team_right=self.game_state.get_team_name(TeamSide.RIGHT),
-            score_left=self.game_state.get_team_score(TeamSide.LEFT),
-            score_right=self.game_state.get_team_score(TeamSide.RIGHT),
+            stopped=self.state.stopped,
+            game_phase=self.state.phase.value,
+            state=self.state.state.value,
+            set_play=None if self.state.set_play == SetPlay.NONE else self.state.set_play.value,
+            kicking_team=kicking_team,
+            remaining_time=0 if self.referee.play_timer is None else ceil(self.referee.play_timer.remaining),
+            secondary_time=0 if self.referee.secondary_timer is None else ceil(self.referee.secondary_timer.remaining),
+            team1=self._generate_team_info(self.home_team),
+            team2=self._generate_team_info(self.away_team),
+        )
+
+    def _generate_team_info(self, team: SoccerTeam) -> TeamInfo:
+        """Helper function for generating team information."""
+
+        return TeamInfo(
+            team_name=team.name or '<HOME>',
+            goalkeeper=team.goalkeeper,
+            score=team.score,
+            penalty_shot=team.penalty_shots,
+            single_shots=team.single_shots,
+            players=[
+                RobotInfo(
+                    player_no=player.agent_id.player_no,
+                    penalty=None,
+                    secs_till_unpenalized=0,
+                    cautions=0,
+                )
+                for player in team.players.values()
+            ],
         )
 
     def generate_state_information(self) -> list[SimStateInformation]:
@@ -744,12 +829,12 @@ class SoccerSimulation(BaseSimulation):
         state_info.insert(
             0,
             SoccerGameInformation(
-                left_team=self.game_state.get_team_name(TeamSide.LEFT) or '<LEFT>',
-                right_team=self.game_state.get_team_name(TeamSide.RIGHT) or '<RIGHT>',
-                left_score=self.game_state.get_team_score(TeamSide.LEFT),
-                right_score=self.game_state.get_team_score(TeamSide.RIGHT),
-                play_time=self.game_state.play_time,
-                play_mode=self.game_state.play_mode.value,
+                left_team=self.home_team.name or '<HOME>',
+                right_team=self.away_team.name or '<AWAY>',
+                left_score=self.home_team.score,
+                right_score=self.away_team.score,
+                play_time=self.state.play_time,
+                play_mode=f'{self.state.stopped!s} | {self.state.phase.value!s} | {self.state.state.value!s} | {self.state.set_play.value!s} | {0 if self.referee.play_timer is None else self.referee.play_timer.remaining:.2f} | {0 if self.referee.primary_timer is None else self.referee.primary_timer.remaining:.2f} | {0 if self.referee.secondary_timer is None else self.referee.secondary_timer.remaining:.2f}',
             ),
         )
 
@@ -780,16 +865,18 @@ class SoccerSimulation(BaseSimulation):
         if agent_id is None:
             return
 
-        if not TeamSide.is_valid(agent_id.team_id):
+        team_id = TeamID.from_id(agent_id.team_id)
+        if team_id is None:
             msg = 'Invalid team!'
             raise ValueError(msg)
 
-        player = self._team_players[agent_id.team_id].get(agent_id.player_no)
+        team = self.get_team_for_id(team_id)
+        player = team.players.get(agent_id.player_no)
         if player is None:
             return
 
-        side_factor = -1 if agent_id.team_id == TeamSide.LEFT.value else 1
-        theta_shift = 0 if agent_id.team_id == TeamSide.LEFT.value else pi
+        side_factor = -1 if team.side == TeamSide.LEFT else 1
+        theta_shift = 0 if team.side == TeamSide.LEFT else pi
 
         x = abs(beam_pose[0]) * side_factor
         y = beam_pose[1]
@@ -799,16 +886,22 @@ class SoccerSimulation(BaseSimulation):
 
         player.drop_at(x, y, theta)
 
-    def request_kick_off(self, team_side: TeamSide | int) -> None:
+    def request_kick_off(self, team: str) -> None:
         """Instruct kickoff for the given team.
 
         Parameter
         ---------
-        team_side: TeamSide
-            The team side for which to give the kick off.
+        team: str
+            The name of the team or the team side ("left" or "right") for which to give the kick off.
         """
 
-        self.referee.kick_off(team_side)
+        side = TeamSide.from_id(team) or TeamSide.LEFT
+        if team == self.home_team.name:
+            side = self.home_team.side
+        elif team == self.away_team.name:
+            side = self.away_team.side
+
+        KickOffCommand(side).execute(self.referee)
 
     def request_drop_ball(self, pos: tuple[float, float] | None = None) -> None:
         """Drop the ball at the specified position and instruct the normal progressing of the game.
@@ -819,7 +912,7 @@ class SoccerSimulation(BaseSimulation):
             The position at which to drop the ball or none, to drop it at its current location.
         """
 
-        self.referee.drop_ball(pos)
+        # self.referee.drop_ball(pos)
 
     def request_place_ball(
         self,
@@ -842,7 +935,7 @@ class SoccerSimulation(BaseSimulation):
     def request_place_player(
         self,
         player_id: int,
-        team_name: str,
+        team: str,
         pos: tuple[float, float, float],
         quat: tuple[float, float, float, float] | None = None,
     ) -> None:
@@ -853,8 +946,8 @@ class SoccerSimulation(BaseSimulation):
         player_id: int
             The unique id of the player in its team.
 
-        team_name: str
-            The name of the team the player plays in or "Left" or "Right" for the left or the right team.
+        team: str
+            The name of the team the player belongs to, the team side ("left" or "right") or the team identifier ("home" or "away").
 
         pos: tuple[float, float, float]
             The position at which to place the player.
@@ -864,19 +957,26 @@ class SoccerSimulation(BaseSimulation):
         """
 
         # check if team exists
-        team_id = TeamSide.UNKNOWN
-        if team_name == 'Left' or team_name == self.game_state.get_team_name(TeamSide.LEFT):
-            team_id = TeamSide.LEFT
-        elif team_name == 'Right' or team_name == self.game_state.get_team_name(TeamSide.RIGHT):
-            team_id = TeamSide.RIGHT
+        if team == self.home_team.name:
+            team_id = TeamID.HOME
+        elif team == self.away_team.name:
+            team_id = TeamID.AWAY
+        elif team.lower() == 'left':
+            team_id = self.get_team_for_side(TeamSide.LEFT).team_id
+        elif team.lower() == 'right':
+            team_id = self.get_team_for_side(TeamSide.RIGHT).team_id
+        elif team.lower() == 'home':
+            team_id = TeamID.HOME
+        elif team.lower() == 'away':
+            team_id = TeamID.AWAY
         else:
-            logger.warning('Team %s does not exist!', team_name)
+            logger.warning('Team %s does not exist!', team)
             return
 
         # check if player exists
-        player = self._team_players[team_id.value].get(player_id, None)
+        player = self.get_team_for_id(team_id).players.get(player_id)
         if player is not None:
             player.place_at(pos, quat)
             player.init_joints()
         else:
-            logger.warning('Player %d of team %s does not exist!', player_id, team_name)
+            logger.warning('Player %d of team %s does not exist!', player_id, team)

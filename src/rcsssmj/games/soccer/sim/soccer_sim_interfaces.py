@@ -1,6 +1,5 @@
 from typing import Protocol, runtime_checkable
 
-from rcsssmj.games.teams import TeamSide
 from rcsssmj.sim.sim_interfaces import PSimActionInterface, PSimCommandInterface
 
 
@@ -26,13 +25,13 @@ class PSoccerSimActionInterface(PSimActionInterface, Protocol):
 class PSoccerSimCommandInterface(PSimCommandInterface, Protocol):
     """Protocol for the soccer command interface."""
 
-    def request_kick_off(self, team_side: TeamSide | int) -> None:
+    def request_kick_off(self, team: str) -> None:
         """Instruct kickoff for the given team.
 
         Parameter
         ---------
-        team_side: TeamSide
-            The team side for which to give the kick off.
+        team: str
+            The name of the team or the team side ("left" or "right") for which to give the kick off.
         """
 
     def request_drop_ball(self, pos: tuple[float, float] | None = None) -> None:
@@ -63,7 +62,7 @@ class PSoccerSimCommandInterface(PSimCommandInterface, Protocol):
     def request_place_player(
         self,
         player_id: int,
-        team_name: str,
+        team: str,
         pos: tuple[float, float, float],
         quat: tuple[float, float, float, float] | None = None,
     ) -> None:
@@ -74,8 +73,8 @@ class PSoccerSimCommandInterface(PSimCommandInterface, Protocol):
         player_id: int
             The unique id of the player in its team.
 
-        team_name: str
-            The name of the team the player plays in or "Left" or "Right" for the left or the right team.
+        team: str
+            The name of the team the player belongs to, the team side ("left" or "right") or the team identifier ("home" or "away").
 
         pos: tuple[float, float, float]
             The position at which to place the player.

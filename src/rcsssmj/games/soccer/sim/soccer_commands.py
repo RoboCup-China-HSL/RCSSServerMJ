@@ -32,23 +32,23 @@ class SoccerMonitorCommand(MonitorCommand, ABC):
 class KickOffCommand(SoccerMonitorCommand):
     """The kick-off command."""
 
-    def __init__(self, team_id: int) -> None:
+    def __init__(self, side: str) -> None:
         """Construct a new kick-off command.
 
         Parameter
         ---------
-        team_id: int
-            The id of the team for which to grant a kick-off.
+        side: str
+            The name of the team or the team side for which to grant a kick-off.
         """
 
         super().__init__()
 
-        self.team_id: Final[int] = team_id
-        """The id of the team for which to grant a kick-off."""
+        self.team: Final[str] = side
+        """The name of the team or the team side for which to grant a kick-off."""
 
     def _perform(self, sci: PSoccerSimCommandInterface) -> None:
-        sci.request_kick_off(self.team_id)
-        # logger.info('[COMMAND] "kick-off" for team: %d', self.team_id)
+        sci.request_kick_off(self.team)
+        # logger.info('[COMMAND] "kick-off" for team: %s', self.team)
 
 
 class DropBallCommand(SoccerMonitorCommand):
@@ -129,7 +129,7 @@ class PlacePlayerCommand(SoccerMonitorCommand):
     def __init__(
         self,
         player_id: int,
-        team_name: str,
+        team: str,
         pos: tuple[float, float, float],
         quat: tuple[float, float, float, float] | None = None,
     ) -> None:
@@ -140,8 +140,8 @@ class PlacePlayerCommand(SoccerMonitorCommand):
         player_id: int
             The unique id of the player in its team.
 
-        team_name: str
-            The name of the team the player plays in or "Left" or "Right" for the left or the right team.
+        team: str
+            The name of the team the player plays in, the team side ("left" or "right") or the team identifier ("home" or "away").
 
         pos: tuple[float, float, float]
             The position at which to place the player.
@@ -155,8 +155,8 @@ class PlacePlayerCommand(SoccerMonitorCommand):
         self.player_id: Final[int] = player_id
         """The unique id of the player in its team."""
 
-        self.team_name: Final[str] = team_name
-        """The name of the team the player plays in or "Left" or "Right" for the left or the right team."""
+        self.team: Final[str] = team
+        """The name of the team the player plays in, the team side ("left" or "right") or the team identifier ("home" or "away")."""
 
         self.pos: Final[tuple[float, float, float]] = pos
         """The target position at which to place the player."""
@@ -165,5 +165,5 @@ class PlacePlayerCommand(SoccerMonitorCommand):
         """The target orientation at which to place the player (if existing)."""
 
     def _perform(self, sci: PSoccerSimCommandInterface) -> None:
-        sci.request_place_player(self.player_id, self.team_name, self.pos, self.quat)
-        # logger.info('[COMMAND] "place player %d of team %s at %s"', self.player_id, self.team_name, self.pos)
+        sci.request_place_player(self.player_id, self.team, self.pos, self.quat)
+        # logger.info('[COMMAND] "place player %d of team %s at %s"', self.player_id, self.team, self.pos)
