@@ -1,4 +1,3 @@
-import contextlib
 import logging
 from abc import ABC, abstractmethod
 from itertools import chain
@@ -171,15 +170,13 @@ class SwitchHalfCommand(SoccerRefereeCommand):
         ctx.secondary_trigger = None
         ctx.setup_ball_pos = None
         ctx.agent_na_touch_ball = None
-        ctx.penalty_timers.clear()
+        ctx.clear_temporary_penalties()
         ctx.team_na_score = None
         ctx.team_na_own_score = None
 
         ctx.game.state.phase = phase
         ctx.game.state.state = GameState.INITIAL
         ctx.game.state.set_play = SetPlay.NONE
-
-        # TODO: Reset temporary penalties of players.
 
         # switch team sides and re-spawn players in their new half
         ctx.game.switch_sides(spawn=True)
@@ -197,7 +194,7 @@ class StartExtraTimeCommand(SoccerRefereeCommand):
         ctx.secondary_timer = None
         ctx.secondary_trigger = None
         ctx.setup_ball_pos = None
-        ctx.penalty_timers.clear()
+        ctx.clear_temporary_penalties()
         ctx.agent_na_touch_ball = None
         ctx.team_na_score = None
         ctx.team_na_own_score = None
@@ -205,8 +202,6 @@ class StartExtraTimeCommand(SoccerRefereeCommand):
         ctx.game.state.phase = GamePhase.FIRST_EXTRA_HALF
         ctx.game.state.state = GameState.INITIAL
         ctx.game.state.set_play = SetPlay.NONE
-
-        # TODO: Reset temporary penalties of players.
 
         # switch team sides and re-spawn players in their new half
         ctx.game.switch_sides(spawn=True)
@@ -223,7 +218,7 @@ class StartPenaltyShootoutCommand(SoccerRefereeCommand):
         ctx.secondary_timer = None
         ctx.secondary_trigger = None
         ctx.setup_ball_pos = None
-        ctx.penalty_timers.clear()
+        ctx.clear_temporary_penalties()
         ctx.agent_na_touch_ball = None
         ctx.team_na_score = None
         ctx.team_na_own_score = None
@@ -231,8 +226,6 @@ class StartPenaltyShootoutCommand(SoccerRefereeCommand):
         ctx.game.state.phase = GamePhase.PENALTY_SHOOTOUT
         ctx.game.state.state = GameState.INITIAL
         ctx.game.state.set_play = SetPlay.NONE
-
-        # TODO: Reset temporary penalties of players.
 
 
 class FinishHalfCommand(SoccerRefereeCommand):
@@ -245,7 +238,7 @@ class FinishHalfCommand(SoccerRefereeCommand):
         ctx.secondary_timer = None
         ctx.secondary_trigger = None
         ctx.setup_ball_pos = None
-        ctx.penalty_timers.clear()
+        ctx.clear_temporary_penalties()
         ctx.agent_na_touch_ball = None
         ctx.team_na_score = None
         ctx.team_na_own_score = None
@@ -253,8 +246,6 @@ class FinishHalfCommand(SoccerRefereeCommand):
         ctx.game.state.state = GameState.FINISHED
         ctx.game.state.set_play = SetPlay.NONE
         ctx.game.state.kicking_team = None
-
-        # TODO: Reset temporary penalties of players.
 
         if ctx.game.state.phase in (GamePhase.FIRST_HALF, GamePhase.FIRST_EXTRA_HALF):
             ctx.primary_timer = RefereeTimer(
@@ -303,6 +294,8 @@ class GameStopCommand(SoccerRefereeCommand):
     def execute(self, ctx: RefereeContext) -> None:
         ctx.game.state.stopped = self.stop
         if not self.stop:
+            # Release the setup timer so subsequent frames can process set-play timing and contacts.
+            ctx.primary_timer = None
             ctx.game.ball.reset_contacts()
 
             if ctx.setup_ball_pos is not None:
@@ -346,6 +339,13 @@ class PenalizeCommand(SoccerRefereeCommand):
             # invalid parameter (player to penalize does not exist)
             return
 
+        if penalty == Penalty.NONE:
+            UnpenalizeCommand(self.agent_id).execute(ctx)
+            return
+        if player.penalty == penalty:
+            # Placement rules run every frame; do not restart an active penalty.
+            return
+
         # if penalty == Penalty.CAUTIONED:
         #     # TODO: Forward to send-off penalty if the current penalty is the second caution penalty (yellow card) for the player
         #     if ...:
@@ -357,8 +357,11 @@ class PenalizeCommand(SoccerRefereeCommand):
         # fetch penalty parameter
         params = ctx.game.rules.penalties.get(penalty) or PenaltyParams()
 
-        # TODO: Set penalty information for player.
         penalty_duration = params.duration if params.inplace or params.duration <= 0 else params.duration + team.penalty_counter * ctx.game.rules.penalty_duration_increment
+
+        player.penalty = penalty
+        # A replacement without a timeout (e.g. sent-off) must not inherit an old timer.
+        ctx.penalty_timers.pop(self.agent_id, None)
 
         if penalty_duration > 0:
             # setup penalty reset timer
@@ -373,30 +376,45 @@ class PenalizeCommand(SoccerRefereeCommand):
 
         # remove player from field in case of a standard removal penalty
         if not params.inplace:
-            # choose upper / lower field border based on ball position
-            y_side = -1 if ctx.game.ball.xpos[1] > 0 else 1
+            # Changing the penalty of an already removed player keeps its slot.
+            if player.penalty_slot is not None:
+                return
 
-            x = 0.0
-            y = y_side * ((ctx.game.field.field_dim[1] / 2) + ctx.game.field.min_field_border)
+            queued = [agent for agent in team.players.values() if agent != player and agent.penalty_slot is not None]
+            first_side = -1 if ctx.game.ball.xpos[1] > 0 else 1
+            if queued:
+                # Keep the first player's chosen side even if the ball moves or
+                # earlier players leave. Odd slots are on the opposite sideline.
+                reference = queued[0]
+                assert reference.penalty_position is not None and reference.penalty_slot is not None
+                first_side = (1 if reference.penalty_position[1] > 0 else -1) * (1 if reference.penalty_slot % 2 == 0 else -1)
 
-            # check for free space in 2m steps
-            x_step = -2.0 if team.side == TeamSide.LEFT.value else 2.0
-            is_occupied = True
-            while is_occupied:
-                x += x_step
-
-                # check location for collisions
-                # TODO: Extract other player locations once and vectorize distance calculations (should be more efficient even if the python for-loop may be early aborted).
-                for agent in chain(ctx.game.home_team.players.values(), ctx.game.away_team.players.values()):
-                    if agent != player and (agent.xpos[0] - x) ** 2 + (agent.xpos[1] - y) ** 2 < 1.0:
-                        # other player is occupying the location already
+            occupied_slots = {agent.penalty_slot for agent in queued}
+            own_side = -1 if team.side == TeamSide.LEFT else 1
+            base_x = ctx.game.field.field_dim[0] / 2 - ctx.game.field.penalty_spot_distance
+            # Matches B-Human's current HSL S/M/L ReturnFromPenalty settings.
+            border_y = ctx.game.field.field_dim[1] / 2 + 0.2
+            slot = 0
+            while True:
+                x = own_side * (base_x - slot // 2)
+                y_side = first_side * (1 if slot % 2 == 0 else -1)
+                y = y_side * border_y
+                if slot not in occupied_slots:
+                    for agent in chain(ctx.game.home_team.players.values(), ctx.game.away_team.players.values()):
+                        # Reservations also prevent overlap when several commands
+                        # run before MuJoCo has updated the bodies' world poses.
+                        position = agent.penalty_position if agent.penalty_position is not None else agent.xpos
+                        if agent != player and (position[0] - x) ** 2 + (position[1] - y) ** 2 < 1.0:
+                            break
+                    else:
+                        player.penalty_slot = slot
+                        player.penalty_position = (x, y, -pi * y_side / 2)
+                        player.drop_at(*player.penalty_position)
                         break
-                else:
-                    is_occupied = False
-
-            player.drop_at(x, y, -pi * y_side / 2)
-
-        # TODO: Store penalty position somewhere to allow for movement checks.
+                slot += 1
+        else:
+            player.penalty_slot = None
+            player.penalty_position = None
 
 
 class UnpenalizeCommand(SoccerRefereeCommand):
@@ -419,11 +437,11 @@ class UnpenalizeCommand(SoccerRefereeCommand):
     def execute(self, ctx: RefereeContext) -> None:
         player = ctx.game.get_team_for_agent(self.agent_id).players.get(self.agent_id.player_no)
         if player is not None:
-            # TODO: Reset penalty information for player.
-            pass
+            player.penalty = Penalty.NONE
+            player.penalty_slot = None
+            player.penalty_position = None
 
-        with contextlib.suppress(KeyError):
-            del ctx.penalty_timers[self.agent_id]
+        ctx.penalty_timers.pop(self.agent_id, None)
 
 
 class FinishSetPlayCommand(SoccerRefereeCommand):

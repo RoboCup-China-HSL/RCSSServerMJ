@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final, Protocol, cast
 
 from rcsssmj.games.soccer.sim.soccer_game import PSoccerGame
+from rcsssmj.games.soccer.soccer_states import Penalty
 
 if TYPE_CHECKING:
     from rcsssmj.games.teams import TeamSide
@@ -50,6 +51,17 @@ class RefereeContext:
         """The soccer game."""
 
         return self._game
+
+    def clear_temporary_penalties(self) -> None:
+        """Clear timed penalties together with their state at a phase boundary."""
+
+        for agent_id in self.penalty_timers:
+            player = self.game.get_team_for_agent(agent_id).players.get(agent_id.player_no)
+            if player is not None:
+                player.penalty = Penalty.NONE
+                player.penalty_slot = None
+                player.penalty_position = None
+        self.penalty_timers.clear()
 
 
 class PRefereeCommand(Protocol):

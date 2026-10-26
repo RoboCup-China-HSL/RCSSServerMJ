@@ -175,7 +175,7 @@ class SoccerReferee(RefereeContext):
             # elif ball_pos[1] < -field.field_area.min_y or ball_pos[1] > field.field_area.max_y:
             else:
                 # throw-in
-                ThrowInCommand(TeamSide.get_opposing_side(last_team_contact_side))
+                ThrowInCommand(TeamSide.get_opposing_side(last_team_contact_side)).execute(self)
 
             return
 
