@@ -392,7 +392,7 @@ class PenalizeCommand(SoccerRefereeCommand):
             occupied_slots = {agent.penalty_slot for agent in queued}
             own_side = -1 if team.side == TeamSide.LEFT else 1
             base_x = ctx.game.field.field_dim[0] / 2 - ctx.game.field.penalty_spot_distance
-            # Matches B-Human's current HSL S/M/L ReturnFromPenalty settings.
+            # Place the robot's origin 0.2 m outside the touchline.
             border_y = ctx.game.field.field_dim[1] / 2 + 0.2
             slot = 0
             while True:
