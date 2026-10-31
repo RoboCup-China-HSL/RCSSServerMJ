@@ -23,7 +23,7 @@ class ActionParser(ABC, Generic[SAI]):
         """Parse a agent initialization message."""
 
     @abstractmethod
-    def parse_action(self, data: bytes | bytearray, model_prefix: str) -> list[SimAction[PSimActionInterface] | SimAction[SAI]]:
+    def parse_action(self, data: bytes | bytearray, model_prefix: str) -> list[SimAction[SAI]]:
         """Parse a agent action message."""
 
 
@@ -51,10 +51,10 @@ class DefaultActionParser(ActionParser[SAI]):
 
         return InitRequest(model_name, team_name, player_no)
 
-    def parse_action(self, data: bytes | bytearray, model_prefix: str) -> list[SimAction[PSimActionInterface] | SimAction[SAI]]:
+    def parse_action(self, data: bytes | bytearray, model_prefix: str) -> list[SimAction[SAI]]:
         """Try parsing an action message into individual simulation agent actions."""
 
-        actions: list[SimAction[PSimActionInterface] | SimAction[SAI]] = []
+        actions: list[SimAction[SAI]] = []
 
         # parse individual actions from message
         try:
@@ -71,7 +71,7 @@ class DefaultActionParser(ActionParser[SAI]):
 
         return actions
 
-    def parse_node(self, node: SExpression, model_prefix: str) -> SimAction[PSimActionInterface] | SimAction[SAI] | None:
+    def parse_node(self, node: SExpression, model_prefix: str) -> SimAction[SAI] | None:
         """Try parsing an action message node into an simulation agent action."""
 
         n_elements = len(node)

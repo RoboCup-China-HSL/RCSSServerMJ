@@ -160,16 +160,16 @@ class TypedSimAgent(SimAgent, ABC, Generic[SAI]):
 
         super().__init__(agent_id, team_name, spec)
 
-        self._actions: Sequence[SimAction[PSimActionInterface] | SimAction[SAI]] = []
+        self._actions: Sequence[SimAction[SAI]] = []
         """The current actions of the agent."""
 
     @property
-    def actions(self) -> Sequence[SimAction[PSimActionInterface] | SimAction[SAI]]:
+    def actions(self) -> Sequence[SimAction[SAI]]:
         """The current actions of this agent."""
 
         return self._actions
 
-    def set_actions(self, actions: Sequence[SimAction[PSimActionInterface] | SimAction[SAI]]) -> None:
+    def set_actions(self, actions: Sequence[SimAction[SAI]]) -> None:
         """Set the actions of the agent for this simulation cycle.
 
         Parameter

@@ -241,7 +241,7 @@ class TypedRemoteAgent(RemoteAgent[S], ABC, Generic[S, SAI]):
 
         super().__init__(conn, encoder)
 
-        self._action_queue: Queue[Sequence[SimAction[PSimActionInterface] | SimAction[SAI]]] = Queue()
+        self._action_queue: Queue[Sequence[SimAction[SAI]]] = Queue()
         """The queue to which incoming agent actions are forwarded."""
 
         self._parser: ActionParser[SAI] = parser
@@ -253,7 +253,7 @@ class TypedRemoteAgent(RemoteAgent[S], ABC, Generic[S, SAI]):
         """The simulation agent instance associated with this remote agent or ``None`` in case the remote agent is not actively participating in the simulation, yet / any longer."""
 
     @property
-    def action_queue(self) -> Queue[Sequence[SimAction[PSimActionInterface] | SimAction[SAI]]]:
+    def action_queue(self) -> Queue[Sequence[SimAction[SAI]]]:
         """The action queue associated with this remote agent."""
 
         return self._action_queue
@@ -270,7 +270,7 @@ class TypedRemoteAgent(RemoteAgent[S], ABC, Generic[S, SAI]):
                 self.sim_agent.set_actions(self._action_queue.get(timeout=timeout))
             else:
                 # fetch all currently available actions
-                actions: list[SimAction[PSimActionInterface] | SimAction[SAI]] = []
+                actions: list[SimAction[SAI]] = []
                 while self._action_queue.qsize() > 0:
                     actions += self._action_queue.get_nowait()
                 self.sim_agent.set_actions(actions)

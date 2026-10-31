@@ -71,7 +71,7 @@ class SimAction(ABC, Generic[SAI]):
         """
 
 
-class MotorAction(SimAction[PSimActionInterface]):
+class MotorAction(SimAction[SAI], Generic[SAI]):
     """Class for representing a motor action."""
 
     def __init__(self, actuator_name: str, q: float, dq: float, kp: float, kd: float, tau: float):
@@ -119,7 +119,7 @@ class MotorAction(SimAction[PSimActionInterface]):
         ai.ctrl_motor(self.actuator_name, self.q, self.dq, self.kp, self.kd, self.tau)
 
 
-class SpeakerAction(SimAction[PSimActionInterface]):
+class SpeakerAction(SimAction[SAI], Generic[SAI]):
     """Class for representing a speaker action."""
 
     def __init__(
