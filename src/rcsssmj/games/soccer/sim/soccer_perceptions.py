@@ -52,6 +52,7 @@ class TeamInfo:
         score: int,
         penalty_shot: int,
         single_shots: int,
+        message_budget: int,
         players: list[RobotInfo],
     ):
         """Construct a new team state information."""
@@ -71,18 +72,21 @@ class TeamInfo:
         self.single_shots: Final[int] = single_shots
         """Bit-field representing penalty shot success."""
 
+        self.message_budget: Final[int] = message_budget
+        """Number of team messages the team is allowed to send for the remainder of the game."""
+
         self.players: Final[Sequence[RobotInfo]] = players
         """The team's players."""
 
     def to_sexp(self) -> str:
         """Return an symbolic expression representing this perception.
 
-        Expression format: (TI (n <team_name>) (gk <goalkeeper>) (s <score>) [(ps <penalty_shot> <single_shots>)] (RI ...))
+        Expression format: (TI (n <team_name>) (gk <goalkeeper>) (s <score>) [(ps <penalty_shot> <single_shots>)] (mb <message_budget>) (RI ...))
         """
 
         penalty_info = '' if self.penalty_shot == 0 else f'(ps {self.penalty_shot} {self.single_shots})'
 
-        return f'(TI (n {self.team_name}) (gk {self.goalkeeper})(s {self.score})' + penalty_info + ''.join(player.to_sexp() for player in self.players) + ')'
+        return f'(TI (n {self.team_name})(gk {self.goalkeeper})(s {self.score}){penalty_info}(mb {self.message_budget})' + ''.join(player.to_sexp() for player in self.players) + ')'
 
 
 class GameStatePerception(Perception):

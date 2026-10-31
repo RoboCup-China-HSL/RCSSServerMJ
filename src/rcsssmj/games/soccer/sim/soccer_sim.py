@@ -812,6 +812,7 @@ class SoccerSimulation(BaseSimulation):
             score=team.score,
             penalty_shot=team.penalty_shots,
             single_shots=team.single_shots,
+            message_budget=10000,
             players=[
                 RobotInfo(
                     player_no=player.agent_id.player_no,
