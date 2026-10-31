@@ -303,6 +303,7 @@ class GameStopCommand(SoccerRefereeCommand):
     def execute(self, ctx: RefereeContext) -> None:
         ctx.game.state.stopped = self.stop
         if not self.stop:
+            ctx.primary_timer = None
             ctx.game.ball.reset_contacts()
 
             if ctx.setup_ball_pos is not None:
