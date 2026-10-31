@@ -795,7 +795,7 @@ class SoccerSimulation(BaseSimulation):
             stopped=self.state.stopped,
             game_phase=self.state.phase.value,
             state=self.state.state.value,
-            set_play=None if self.state.set_play == SetPlay.NONE else self.state.set_play.value,
+            set_play=None if self.state.set_play in {SetPlay.NONE, SetPlay.KICK_OFF} else self.state.set_play.value,
             kicking_team=kicking_team,
             remaining_time=0 if self.referee.play_timer is None else ceil(self.referee.play_timer.remaining),
             secondary_time=0 if self.referee.secondary_timer is None else ceil(self.referee.secondary_timer.remaining),
