@@ -161,10 +161,10 @@ class SwitchHalfCommand(SoccerRefereeCommand):
             logger.warning('Cannot switch half while in %s phase', str(ctx.game.state.phase.value))
             return
 
-        ctx.play_timer = RefereeTimer(duration=phase_duration, cmd_at_zero=FinishHalfCommand())
+        ctx.play_timer = RefereeTimer(duration=phase_duration, cmd=FinishHalfCommand())
         ctx.primary_timer = RefereeTimer(
             duration=5,
-            cmd_at_zero=KickOffCommand(TeamSide.RIGHT),
+            cmd=KickOffCommand(TeamSide.RIGHT),
         )
         ctx.secondary_timer = None
         ctx.secondary_trigger = None
@@ -186,10 +186,10 @@ class StartExtraTimeCommand(SoccerRefereeCommand):
     """The start extra time command."""
 
     def execute(self, ctx: RefereeContext) -> None:
-        ctx.play_timer = RefereeTimer(duration=ctx.game.rules.extra_half_time, cmd_at_zero=FinishHalfCommand())
+        ctx.play_timer = RefereeTimer(duration=ctx.game.rules.extra_half_time, cmd=FinishHalfCommand())
         ctx.primary_timer = RefereeTimer(
             duration=5,
-            cmd_at_zero=KickOffCommand(TeamSide.LEFT),
+            cmd=KickOffCommand(TeamSide.LEFT),
         )
         ctx.secondary_timer = None
         ctx.secondary_trigger = None
@@ -250,7 +250,7 @@ class FinishHalfCommand(SoccerRefereeCommand):
         if ctx.game.state.phase in (GamePhase.FIRST_HALF, GamePhase.FIRST_EXTRA_HALF):
             ctx.primary_timer = RefereeTimer(
                 duration=5,
-                cmd_at_zero=SwitchHalfCommand(),
+                cmd=SwitchHalfCommand(),
             )
 
         elif ctx.game.state.phase == GamePhase.SECOND_HALF:
@@ -259,24 +259,24 @@ class FinishHalfCommand(SoccerRefereeCommand):
             if is_deciding_game and is_draw:
                 ctx.primary_timer = RefereeTimer(
                     duration=5,
-                    cmd_at_zero=StartExtraTimeCommand(),
+                    cmd=StartExtraTimeCommand(),
                 )
             else:
                 ctx.primary_timer = RefereeTimer(
                     duration=5,
-                    cmd_at_zero=TerminateCommand(),
+                    cmd=TerminateCommand(),
                 )
 
         elif ctx.game.state.phase == GamePhase.SECOND_EXTRA_HALF:
             if ctx.game.home_team.score == ctx.game.away_team.score:
                 ctx.primary_timer = RefereeTimer(
                     duration=5,
-                    cmd_at_zero=StartPenaltyShootoutCommand(),
+                    cmd=StartPenaltyShootoutCommand(),
                 )
             else:
                 ctx.primary_timer = RefereeTimer(
                     duration=5,
-                    cmd_at_zero=TerminateCommand(),
+                    cmd=TerminateCommand(),
                 )
 
 
@@ -366,7 +366,7 @@ class PenalizeCommand(SoccerRefereeCommand):
             # setup penalty reset timer
             ctx.penalty_timers[self.agent_id] = RefereeTimer(
                 duration=penalty_duration,
-                cmd_at_zero=UnpenalizeCommand(self.agent_id),
+                cmd=UnpenalizeCommand(self.agent_id),
             )
 
         # update incremental penalty time for team in case the penalty is incremental
@@ -493,7 +493,7 @@ class FreeSetPlayCommand(SoccerRefereeCommand):
             # setup set-play duration timer
             ctx.secondary_timer = RefereeTimer(
                 duration=params.duration,
-                cmd_at_zero=FinishSetPlayCommand(),
+                cmd=FinishSetPlayCommand(),
             )
             ctx.secondary_trigger = FinishSetPlayOnBallContactTrigger()
         else:
@@ -509,7 +509,7 @@ class WaitForSetCommand(SoccerRefereeCommand):
 
         ctx.primary_timer = RefereeTimer(
             duration=params.setup_duration,
-            cmd_at_zero=FreeSetPlayCommand(),
+            cmd=FreeSetPlayCommand(),
         )
         ctx.secondary_timer = None
         ctx.secondary_trigger = None
@@ -552,7 +552,7 @@ class StartSetPlayCommand(SoccerRefereeCommand, ABC):
             ctx.primary_timer = None
             ctx.secondary_timer = RefereeTimer(
                 duration=params.ready_duration,
-                cmd_at_zero=WaitForSetCommand(),
+                cmd=WaitForSetCommand(),
             )
             ctx.secondary_trigger = AllPlayersReadyTrigger()
             ctx.game.state.state = GameState.READY
@@ -562,11 +562,11 @@ class StartSetPlayCommand(SoccerRefereeCommand, ABC):
             ctx.game.state.stopped = True
             ctx.primary_timer = RefereeTimer(
                 duration=params.setup_duration,
-                cmd_at_zero=GameStopCommand(stop=False),
+                cmd=GameStopCommand(stop=False),
             )
             ctx.secondary_timer = RefereeTimer(
                 duration=params.duration,
-                cmd_at_zero=FinishSetPlayCommand(),
+                cmd=FinishSetPlayCommand(),
             )
             ctx.secondary_trigger = FinishSetPlayOnBallContactTrigger()
 

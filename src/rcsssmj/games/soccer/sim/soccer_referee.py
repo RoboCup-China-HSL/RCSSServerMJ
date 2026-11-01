@@ -50,7 +50,7 @@ class SoccerReferee(RefereeContext):
             remaining_play_time = self.game.rules.get_end_time_for(self.game.state.phase) - self.game.state.play_time
             self.play_timer = RefereeTimer(
                 duration=remaining_play_time,
-                cmd_at_zero=FinishHalfCommand(),
+                cmd=FinishHalfCommand(),
             )
         else:
             # TODO: Setup game timer for penalty shootout.
@@ -71,18 +71,15 @@ class SoccerReferee(RefereeContext):
         if self._game.state.state not in (GameState.INITIAL, GameState.FINISHED):
             self._game.state.progress_play_time(dt)
 
-            if self.play_timer is not None:
-                cmd = self.play_timer.tick(dt)
-                if cmd is not None:
-                    cmd.execute(self)
-                    return
+            if self.play_timer is not None and self.play_timer.tick(dt):
+                self.play_timer.cmd.execute(self)
+                return
 
         # progress primary or secondary timer and check secondary trigger condition (if existing)
         if self.primary_timer is not None:
             # game is stopped --> progress primary timer
-            cmd = self.primary_timer.tick(dt)
-            if cmd is not None:
-                cmd.execute(self)
+            if self.primary_timer.tick(dt):
+                self.primary_timer.cmd.execute(self)
             elif self.setup_ball_pos is not None:
                 # TODO: Interpolate ball position based on timer progress (0 - 50% --> free ball movement; 50 - 100% interpolate towards target).
                 self._game.ball.drop_at(*self.setup_ball_pos)
@@ -90,9 +87,8 @@ class SoccerReferee(RefereeContext):
         elif not self._game.state.stopped:
             # game is running --> progress secondary and penalty timers if existing and check game trigger
             if self.secondary_timer is not None:
-                cmd = self.secondary_timer.tick(dt)
-                if cmd is not None:
-                    cmd.execute(self)
+                if self.secondary_timer.tick(dt):
+                    self.secondary_timer.cmd.execute(self)
                 elif self.secondary_trigger is not None:
                     self.secondary_trigger.evaluate(self)
 
@@ -100,9 +96,8 @@ class SoccerReferee(RefereeContext):
                 self.secondary_trigger.evaluate(self)
 
             for timer in list(self.penalty_timers.values()):
-                cmd = timer.tick(dt)
-                if cmd is not None:
-                    cmd.execute(self)
+                if timer.tick(dt):
+                    timer.cmd.execute(self)
 
         # check that penalized robots didn't move
         self._check_penalized_movement()
@@ -120,7 +115,7 @@ class SoccerReferee(RefereeContext):
                     set_play_placement_rule()
 
             # apply anti crowding in own goal area rule
-            self._check_crowding()
+            self._check_illegal_defense()
 
     def _check_penalized_movement(self) -> None:
         """Enforce no movement while penalized rule."""
@@ -250,7 +245,7 @@ class SoccerReferee(RefereeContext):
 
         # TODO: Implement me...
 
-    def _check_crowding(self) -> None:
+    def _check_illegal_defense(self) -> None:
         """Check anti crowding in own goalie area rule."""
 
         # TODO: Implement me...

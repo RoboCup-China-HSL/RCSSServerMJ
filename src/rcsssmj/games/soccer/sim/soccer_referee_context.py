@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
 from rcsssmj.games.soccer.sim.soccer_game import PSoccerGame
 from rcsssmj.games.soccer.soccer_states import Penalty
+from rcsssmj.utils.timer import CommandTimer
 
 if TYPE_CHECKING:
     from rcsssmj.games.teams import TeamSide
@@ -77,57 +78,8 @@ class PRefereeCommand(Protocol):
         """
 
 
-class RefereeTimer:
+class RefereeTimer(CommandTimer[PRefereeCommand]):
     """Timer class for time related triggers in a referee context."""
-
-    def __init__(
-        self,
-        duration: float,
-        cmd_at_zero: PRefereeCommand,
-    ):
-        """Construct a new referee timer.
-
-        Parameter
-        ---------
-        duration: float
-            The initial timer duration.
-
-        cmd_at_zero: PRefereeCommand
-            The referee command to execute when the timer reached zero.
-        """
-
-        self.duration: Final[float] = duration
-        """The (initial) timer duration."""
-
-        self._remaining: float = duration
-        """The remaining time."""
-
-        self.cmd_at_zero: Final[PRefereeCommand] = cmd_at_zero
-        """The command to execute when the timer reached zero."""
-
-    @property
-    def remaining(self) -> float:
-        """The remaining time."""
-
-        return self._remaining
-
-    def reset(self) -> None:
-        """Reset timer back to initial duration."""
-
-        self._remaining = self.duration
-
-    def tick(self, dt: float) -> PRefereeCommand | None:
-        """Progress timer.
-
-        Returns
-        -------
-        cmd: SoccerRefereeCommand | None
-            The command to execute in case the timer reached zero, ``None`` otherwise.
-        """
-
-        self._remaining -= dt
-
-        return self.cmd_at_zero if self._remaining < 0 else None
 
 
 class PGameTrigger(Protocol):
