@@ -809,12 +809,14 @@ class SoccerSimulation(BaseSimulation):
         players = []
         for player in team.players.values():
             timer = self.referee.penalty_timers.get(player.agent_id)
-            players.append(RobotInfo(
-                player_no=player.agent_id.player_no,
-                penalty=None if player.penalty == Penalty.NONE else player.penalty.value,
-                secs_till_unpenalized=0 if timer is None else max(0, ceil(timer.remaining)),
-                cautions=0,
-            ))
+            players.append(
+                RobotInfo(
+                    player_no=player.agent_id.player_no,
+                    penalty=None if player.penalty == Penalty.NONE else player.penalty.value,
+                    secs_till_unpenalized=0 if timer is None else max(0, ceil(timer.remaining)),
+                    cautions=0,
+                )
+            )
 
         return TeamInfo(
             team_name=team.name or '<HOME>',

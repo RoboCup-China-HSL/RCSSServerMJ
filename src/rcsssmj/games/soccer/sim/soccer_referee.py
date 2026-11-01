@@ -2,7 +2,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from rcsssmj.games.soccer.sim.soccer_game import PSoccerGame
-from rcsssmj.games.soccer.sim.soccer_referee_commands import CornerKickCommand, FinishHalfCommand, GoalCommand, GoalKickCommand, KickOffCommand, PenalizeCommand, ThrowInCommand
+from rcsssmj.games.soccer.sim.soccer_referee_commands import CornerKickCommand, FinishHalfCommand, GoalCommand, GoalKickCommand, PenalizeCommand, ThrowInCommand
 from rcsssmj.games.soccer.sim.soccer_referee_context import RefereeContext, RefereeTimer
 from rcsssmj.games.soccer.soccer_states import GamePhase, GameState, Penalty, SetPlay
 from rcsssmj.games.teams import TeamSide

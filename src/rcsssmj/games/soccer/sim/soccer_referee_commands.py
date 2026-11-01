@@ -385,8 +385,8 @@ class PenalizeCommand(SoccerRefereeCommand):
                 # Keep the first player's chosen side even if the ball moves or
                 # earlier players leave. Odd slots are on the opposite sideline.
                 reference = queued[0]
-                assert reference.penalty_position is not None and reference.penalty_slot is not None
-                first_side = (1 if reference.penalty_position[1] > 0 else -1) * (1 if reference.penalty_slot % 2 == 0 else -1)
+                if reference.penalty_position is not None and reference.penalty_slot is not None:
+                    first_side = (1 if reference.penalty_position[1] > 0 else -1) * (1 if reference.penalty_slot % 2 == 0 else -1)
 
             occupied_slots = {agent.penalty_slot for agent in queued}
             own_side = -1 if team.side == TeamSide.LEFT else 1
