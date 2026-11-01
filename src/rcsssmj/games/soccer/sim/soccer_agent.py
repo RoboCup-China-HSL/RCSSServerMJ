@@ -1,6 +1,7 @@
 from typing import Any, Final
 
 from rcsssmj.games.soccer.sim.soccer_sim_interfaces import PSoccerSimActionInterface
+from rcsssmj.games.soccer.soccer_states import Penalty
 from rcsssmj.sim.agent_id import AgentID
 from rcsssmj.sim.sim_agent import TypedSimAgent
 from rcsssmj.utils.mjutils import quat_from_axis_angle
@@ -37,6 +38,15 @@ class SoccerAgent(TypedSimAgent[PSoccerSimActionInterface]):
 
         self.ai: Final[PSoccerSimActionInterface] = ai
         """The action interface."""
+
+        self.penalty: Penalty = Penalty.NONE
+        """The current penalty; its remaining time is held by the referee."""
+
+        self.penalty_slot: int | None = None
+        """The reserved index in this team's alternating sideline penalty queue."""
+
+        self.penalty_position: tuple[float, float, float] | None = None
+        """The reserved world pose (x, y, yaw), independent of physics settling."""
 
     def _get_action_interface(self) -> PSoccerSimActionInterface:
         return self.ai

@@ -18,7 +18,7 @@ from rcsssmj.games.soccer.sim.soccer_state_info import SoccerEnvironmentInformat
 from rcsssmj.games.soccer.sim.soccer_team import SoccerTeam
 from rcsssmj.games.soccer.soccer_fields import SoccerField
 from rcsssmj.games.soccer.soccer_rules import FIFASoccerRules, SoccerRules
-from rcsssmj.games.soccer.soccer_states import GamePhase, SetPlay
+from rcsssmj.games.soccer.soccer_states import GamePhase, Penalty, SetPlay
 from rcsssmj.games.teams import PTeamSideMapping, TeamID, TeamSide, TeamSideMapping
 from rcsssmj.sim.agent_id import AgentID
 from rcsssmj.sim.agent_params import PAgentParameter
@@ -806,6 +806,16 @@ class SoccerSimulation(BaseSimulation):
     def _generate_team_info(self, team: SoccerTeam) -> TeamInfo:
         """Helper function for generating team information."""
 
+        players = []
+        for player in team.players.values():
+            timer = self.referee.penalty_timers.get(player.agent_id)
+            players.append(RobotInfo(
+                player_no=player.agent_id.player_no,
+                penalty=None if player.penalty == Penalty.NONE else player.penalty.value,
+                secs_till_unpenalized=0 if timer is None else max(0, ceil(timer.remaining)),
+                cautions=0,
+            ))
+
         return TeamInfo(
             team_name=team.name or '<HOME>',
             goalkeeper=team.goalkeeper,
@@ -813,15 +823,7 @@ class SoccerSimulation(BaseSimulation):
             penalty_shot=team.penalty_shots,
             single_shots=team.single_shots,
             message_budget=10000,
-            players=[
-                RobotInfo(
-                    player_no=player.agent_id.player_no,
-                    penalty=None,
-                    secs_till_unpenalized=0,
-                    cautions=0,
-                )
-                for player in team.players.values()
-            ],
+            players=players,
         )
 
     def generate_state_information(self) -> list[SimStateInformation]:
