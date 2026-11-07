@@ -1,4 +1,6 @@
 import logging
+from itertools import chain
+from math import pi
 from typing import TYPE_CHECKING
 
 from rcsssmj.games.soccer.sim.soccer_game import PSoccerGame
@@ -95,12 +97,12 @@ class SoccerReferee(RefereeContext):
             elif self.secondary_trigger is not None:
                 self.secondary_trigger.evaluate(self)
 
-            for timer in list(self.penalty_timers.values()):
-                if timer.tick(dt):
-                    timer.cmd.execute(self)
-
-        # check that penalized robots didn't move
-        self._check_penalized_movement()
+        # progress penalty timers
+        if not self._game.state.stopped and self._game.state.state in (GameState.READY, GameState.PLAYING):
+            for player_info in chain(self._game.home_team.player_infos.values(), self._game.away_team.player_infos.values()):
+                if player_info.penalty_timer is not None and player_info.penalty_timer.tick(dt):
+                    player_info.penalty = Penalty.NONE
+                    player_info.penalty_timer = None
 
         # check ball in field
         if not self._game.state.stopped and self._game.state.state == GameState.PLAYING:
@@ -117,10 +119,64 @@ class SoccerReferee(RefereeContext):
             # apply anti crowding in own goal area rule
             self._check_illegal_defense()
 
-    def _check_penalized_movement(self) -> None:
-        """Enforce no movement while penalized rule."""
+        # enforce penalties
+        self._enforce_penalties()
 
-        # TODO: Implement me...
+    def _enforce_penalties(self) -> None:
+        """Enforce penalties (place penalized robots outside the field, check that they didn't move, etc.)."""
+
+        field_area = self._game.field.field_area
+        x_base = field_area.max_x - self._game.field.penalty_spot_distance
+
+        for team in (self._game.home_team, self._game.away_team):
+            side_factor = -1 if team.side == TeamSide.LEFT else 1
+
+            for player in team.players.values():
+                if player.info.penalty == Penalty.NONE:
+                    # clear penalty position
+                    player.penalty_position = None
+
+                elif player.penalty_position is None:
+                    # determine a new penalty position for the player and place it accordingly
+                    y = field_area.max_y + 0.5
+
+                    # shift initial y-position in case the player is a substitute or has been sent off
+                    if player.info.penalty in (Penalty.SUBSTITUTE, Penalty.SENT_OFF):
+                        y = field_area.max_y + self._game.field.min_field_border
+
+                    slot = 0
+                    while True:
+                        x_offset = x_base + (slot + 1) // 2 if slot % 2 == 0 else x_base - (slot + 1) // 2
+
+                        if x_offset > field_area.max_x - 0.1:
+                            # position behind goal line --> skip this slot
+                            slot += 1
+                            continue
+
+                        if x_offset < 1:
+                            # position very close to opponent half --> skip this slot and switch touchline
+                            slot = 0
+                            y = -y if y > 0 else -y + 1
+                            continue
+
+                        x = side_factor * x_offset
+
+                        for agent in chain(self._game.home_team.players.values(), self._game.away_team.players.values()):
+                            if agent != player and (agent.xpos[0] - x) ** 2 + (agent.xpos[1] - y) ** 2 < 0.5625:  # 0.5625 = 0.75 ** 2
+                                break
+                        else:
+                            player.penalty_position = (x, y, -pi / 2 if y > 0 else pi / 2)
+                            player.drop_at(*player.penalty_position)
+                            break
+
+                        slot += 1
+
+                elif (player.xpos[0] - player.penalty_position[0]) ** 2 + (player.xpos[1] - player.penalty_position[1]) ** 2 > 0.01:  # 0.01 = 0.1 ** 2
+                    # player has moved away more than 0.1 m from its assigned penalty position --> re-place it and reset penalty timer if existing
+                    player.drop_at(*player.penalty_position)
+
+                    if player.info.penalty_timer is not None:
+                        player.info.penalty_timer.reset()
 
     def _check_ball_in_field(self) -> None:
         """Check if the ball has left the playing field."""

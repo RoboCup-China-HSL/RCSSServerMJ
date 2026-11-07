@@ -9,6 +9,7 @@ import mujoco
 import numpy as np
 
 from rcsssmj.games.soccer.sim.soccer_agent import SoccerAgent
+from rcsssmj.games.soccer.sim.soccer_agent_info import SoccerAgentInfo
 from rcsssmj.games.soccer.sim.soccer_ball import SoccerBall
 from rcsssmj.games.soccer.sim.soccer_perceptions import GameStatePerception, RobotInfo, TeamInfo
 from rcsssmj.games.soccer.sim.soccer_referee import SoccerReferee
@@ -637,10 +638,21 @@ class SoccerSimulation(BaseSimulation):
             # adding the player would violate the maximum number of allowed players for the given team --> report failure
             return None
 
+        # construct agent ID
         agent_id = AgentID(team.team_id.value, params.player_no)
 
-        # append new player to team dict
-        player = SoccerAgent(agent_id, params.team_name, robot_spec, self)
+        # fetch / create persistent player information
+        player_info = team.player_infos.get(params.player_no)
+        if player_info is None:
+            # append new player information to team
+            player_info = SoccerAgentInfo(agent_id, params.team_name, params.model_name)
+            team.player_infos[params.player_no] = player_info
+        elif player_info.model_name != params.model_name:
+            # a player with a different robot model has been connected before --> report failure
+            return None
+
+        # append new player to team
+        player = SoccerAgent(player_info, robot_spec, self)
         team.players[params.player_no] = player
 
         # set team color and spawn position
@@ -806,18 +818,6 @@ class SoccerSimulation(BaseSimulation):
     def _generate_team_info(self, team: SoccerTeam) -> TeamInfo:
         """Helper function for generating team information."""
 
-        players = []
-        for player in team.players.values():
-            timer = self.referee.penalty_timers.get(player.agent_id)
-            players.append(
-                RobotInfo(
-                    player_no=player.agent_id.player_no,
-                    penalty=None if player.penalty == Penalty.NONE else player.penalty.value,
-                    secs_till_unpenalized=0 if timer is None else max(0, ceil(timer.remaining)),
-                    cautions=0,
-                )
-            )
-
         return TeamInfo(
             team_name=team.name or '<HOME>',
             goalkeeper=team.goalkeeper,
@@ -825,7 +825,15 @@ class SoccerSimulation(BaseSimulation):
             penalty_shot=team.penalty_shots,
             single_shots=team.single_shots,
             message_budget=10000,
-            players=players,
+            players=[
+                RobotInfo(
+                    player_no=player_no,
+                    penalty=None if player_state.penalty == Penalty.NONE else player_state.penalty.value,
+                    secs_till_unpenalized=0 if player_state.penalty_timer is None else max(0, ceil(player_state.penalty_timer.remaining)),
+                    cautions=player_state.cautions,
+                )
+                for player_no, player_state in team.player_infos.items()
+            ],
         )
 
     def generate_state_information(self) -> list[SimStateInformation]:

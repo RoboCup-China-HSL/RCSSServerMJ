@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import chain
 from typing import TYPE_CHECKING, Protocol, cast
 
 from rcsssmj.games.soccer.sim.soccer_game import PSoccerGame
@@ -35,9 +36,6 @@ class RefereeContext:
         self.setup_ball_pos: tuple[float, float] | None = None
         """The placement position for the ball used during an active set-play."""
 
-        self.penalty_timers: dict[AgentID, RefereeTimer] = {}
-        """The collection of active penalty timers for individual players."""
-
         self.agent_na_touch_ball: AgentID | None = None
         """The ID of the agent not allowed to touch the ball a second time (if existing)."""
 
@@ -56,13 +54,10 @@ class RefereeContext:
     def clear_temporary_penalties(self) -> None:
         """Clear timed penalties together with their state at a phase boundary."""
 
-        for agent_id in self.penalty_timers:
-            player = self.game.get_team_for_agent(agent_id).players.get(agent_id.player_no)
-            if player is not None:
-                player.penalty = Penalty.NONE
-                player.penalty_slot = None
-                player.penalty_position = None
-        self.penalty_timers.clear()
+        for player_info in chain(self._game.home_team.player_infos.values(), self._game.away_team.player_infos.values()):
+            if player_info.penalty_timer is not None:
+                player_info.penalty = Penalty.NONE
+                player_info.penalty_timer = None
 
 
 class PRefereeCommand(Protocol):

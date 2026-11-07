@@ -4,6 +4,7 @@ from rcsssmj.games.teams import PTeamSideMapping, TeamID, TeamSide
 
 if TYPE_CHECKING:
     from rcsssmj.games.soccer.sim.soccer_agent import SoccerAgent
+    from rcsssmj.games.soccer.sim.soccer_agent_info import SoccerAgentInfo
 
 
 class SoccerTeam:
@@ -56,6 +57,9 @@ class SoccerTeam:
 
         self.penalty_counter: int = 0
         """The incremental penalty counter."""
+
+        self.player_infos: dict[int, SoccerAgentInfo] = {}
+        """The collection of persistent soccer player information for the team."""
 
         self.players: dict[int, SoccerAgent] = {}
         """The collection of active soccer agents playing for the team."""

@@ -1,6 +1,5 @@
 import logging
 from abc import ABC, abstractmethod
-from itertools import chain
 from math import pi
 from typing import Final
 
@@ -9,6 +8,7 @@ from rcsssmj.games.soccer.soccer_rules import PenaltyParams, SetPlayParams
 from rcsssmj.games.soccer.soccer_states import GamePhase, GameState, Penalty, SetPlay
 from rcsssmj.games.teams import TeamSide
 from rcsssmj.sim.agent_id import AgentID
+from rcsssmj.utils.timer import Timer
 
 logger = logging.getLogger(__name__)
 
@@ -330,6 +330,11 @@ class PenalizeCommand(SoccerRefereeCommand):
         """The penalty call."""
 
     def execute(self, ctx: RefereeContext) -> None:
+        if self.penalty == Penalty.NONE:
+            # un-penalizing a player is handled by the unpenalize-command --> forward call for convenience
+            UnpenalizeCommand(self.agent_id).execute(ctx)
+            return
+
         team = ctx.game.get_team_for_agent(self.agent_id)
         player = team.players.get(self.agent_id.player_no)
         penalty = self.penalty
@@ -338,82 +343,37 @@ class PenalizeCommand(SoccerRefereeCommand):
             # invalid parameter (player to penalize does not exist)
             return
 
-        if penalty == Penalty.NONE:
-            UnpenalizeCommand(self.agent_id).execute(ctx)
-            return
-        if player.penalty == penalty:
-            # Placement rules run every frame; do not restart an active penalty.
+        if player.info.penalty in (Penalty.SUBSTITUTE, Penalty.SENT_OFF):
+            # substitute and sent-off players can't commit penalties (otherwise they would re-enter the game)
             return
 
-        # if penalty == Penalty.CAUTIONED:
-        #     # TODO: Forward to send-off penalty if the current penalty is the second caution penalty (yellow card) for the player
-        #     if ...:
-        #         penalty = Penalty.SENT_OFF
-        #     else:
-        #         # TODO: Increment caution penalty counter for player.
-        #         pass
+        if penalty == Penalty.CAUTIONED:
+            # increment caution penalty counter for player
+            player.info.cautions += 1
+
+            if player.info.cautions >= 2:
+                # forward to send-off penalty if the current penalty is the second caution penalty (yellow card) for the player
+                player.info.cautions = 0
+                penalty = Penalty.SENT_OFF
 
         # fetch penalty parameter
         params = ctx.game.rules.penalties.get(penalty) or PenaltyParams()
 
+        # set penalty information for player
+        player.info.penalty = penalty
+
+        # determine penalty duration and setup penalty reset timer accordingly
         penalty_duration = params.duration if params.inplace or params.duration <= 0 else params.duration + team.penalty_counter * ctx.game.rules.penalty_duration_increment
-
-        player.penalty = penalty
-        # A replacement without a timeout (e.g. sent-off) must not inherit an old timer.
-        ctx.penalty_timers.pop(self.agent_id, None)
-
-        if penalty_duration > 0:
-            # setup penalty reset timer
-            ctx.penalty_timers[self.agent_id] = RefereeTimer(
-                duration=penalty_duration,
-                cmd=UnpenalizeCommand(self.agent_id),
-            )
+        player.info.penalty_timer = Timer(penalty_duration) if penalty_duration > 0 else None
 
         # update incremental penalty time for team in case the penalty is incremental
         if params.incremental:
             team.penalty_counter += 1
 
-        # remove player from field in case of a standard removal penalty
-        if not params.inplace:
-            # Changing the penalty of an already removed player keeps its slot.
-            if player.penalty_slot is not None:
-                return
-
-            queued = [agent for agent in team.players.values() if agent != player and agent.penalty_slot is not None]
-            first_side = -1 if ctx.game.ball.xpos[1] > 0 else 1
-            if queued:
-                # Keep the first player's chosen side even if the ball moves or
-                # earlier players leave. Odd slots are on the opposite sideline.
-                reference = queued[0]
-                if reference.penalty_position is not None and reference.penalty_slot is not None:
-                    first_side = (1 if reference.penalty_position[1] > 0 else -1) * (1 if reference.penalty_slot % 2 == 0 else -1)
-
-            occupied_slots = {agent.penalty_slot for agent in queued}
-            own_side = -1 if team.side == TeamSide.LEFT else 1
-            base_x = ctx.game.field.field_dim[0] / 2 - ctx.game.field.penalty_spot_distance
-            # Place the robot's origin 0.2 m outside the touchline.
-            border_y = ctx.game.field.field_dim[1] / 2 + 0.2
-            slot = 0
-            while True:
-                x = own_side * (base_x - slot // 2)
-                y_side = first_side * (1 if slot % 2 == 0 else -1)
-                y = y_side * border_y
-                if slot not in occupied_slots:
-                    for agent in chain(ctx.game.home_team.players.values(), ctx.game.away_team.players.values()):
-                        # Reservations also prevent overlap when several commands
-                        # run before MuJoCo has updated the bodies' world poses.
-                        position = agent.penalty_position if agent.penalty_position is not None else agent.xpos
-                        if agent != player and (position[0] - x) ** 2 + (position[1] - y) ** 2 < 1.0:
-                            break
-                    else:
-                        player.penalty_slot = slot
-                        player.penalty_position = (x, y, -pi * y_side / 2)
-                        player.drop_at(*player.penalty_position)
-                        break
-                slot += 1
-        else:
-            player.penalty_slot = None
-            player.penalty_position = None
+        # set current position as penalty position for inplace penalties
+        if params.inplace:
+            # TODO: determine heading angle (theta) from player orientation
+            player.penalty_position = (float(player.xpos[0]), float(player.xpos[1]), 0 if team.side == TeamSide.LEFT else -pi)
 
 
 class UnpenalizeCommand(SoccerRefereeCommand):
@@ -434,13 +394,18 @@ class UnpenalizeCommand(SoccerRefereeCommand):
         """The player to unpenalize."""
 
     def execute(self, ctx: RefereeContext) -> None:
-        player = ctx.game.get_team_for_agent(self.agent_id).players.get(self.agent_id.player_no)
-        if player is not None:
-            player.penalty = Penalty.NONE
-            player.penalty_slot = None
-            player.penalty_position = None
+        player_info = ctx.game.get_team_for_agent(self.agent_id).player_infos.get(self.agent_id.player_no)
 
-        ctx.penalty_timers.pop(self.agent_id, None)
+        if player_info is None:
+            # invalid parameter (no player information for specified agent id found)
+            return
+
+        if player_info.penalty in (Penalty.SUBSTITUTE, Penalty.SENT_OFF):
+            # substitute and sent-off players should not be unpenalized
+            return
+
+        player_info.penalty = Penalty.NONE
+        player_info.penalty_timer = None
 
 
 class FinishSetPlayCommand(SoccerRefereeCommand):

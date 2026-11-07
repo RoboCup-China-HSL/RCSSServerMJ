@@ -1,8 +1,7 @@
 from typing import Any, Final
 
+from rcsssmj.games.soccer.sim.soccer_agent_info import SoccerAgentInfo
 from rcsssmj.games.soccer.sim.soccer_sim_interfaces import PSoccerSimActionInterface
-from rcsssmj.games.soccer.soccer_states import Penalty
-from rcsssmj.sim.agent_id import AgentID
 from rcsssmj.sim.sim_agent import TypedSimAgent
 from rcsssmj.utils.mjutils import quat_from_axis_angle
 
@@ -12,8 +11,7 @@ class SoccerAgent(TypedSimAgent[PSoccerSimActionInterface]):
 
     def __init__(
         self,
-        agent_id: AgentID,
-        team_name: str,
+        info: SoccerAgentInfo,
         robot_spec: Any,
         ai: PSoccerSimActionInterface,
     ) -> None:
@@ -21,11 +19,8 @@ class SoccerAgent(TypedSimAgent[PSoccerSimActionInterface]):
 
         Parameter
         ---------
-        agent_id: AgentID
-            The unique identifier of the agent.
-
-        team_name: str
-            The name of the team the agent belongs to.
+        info: SoccerAgentInfo
+            The (persistent) player information.
 
         robot_spec: Any
             The robot model specification used for representing the agent in the simulation.
@@ -34,19 +29,16 @@ class SoccerAgent(TypedSimAgent[PSoccerSimActionInterface]):
             The soccer specific action interface reference.
         """
 
-        super().__init__(agent_id, team_name, robot_spec)
+        super().__init__(info.agent_id, info.team_name, robot_spec)
+
+        self.info: Final[SoccerAgentInfo] = info
+        """The (persistent) player information."""
 
         self.ai: Final[PSoccerSimActionInterface] = ai
         """The action interface."""
 
-        self.penalty: Penalty = Penalty.NONE
-        """The current penalty; its remaining time is held by the referee."""
-
-        self.penalty_slot: int | None = None
-        """The reserved index in this team's alternating sideline penalty queue."""
-
         self.penalty_position: tuple[float, float, float] | None = None
-        """The reserved world pose (x, y, yaw), independent of physics settling."""
+        """The penalty pose (x, y, theta) of the player. This pose is used to detect illegal movement of the player while serving a penalty."""
 
     def _get_action_interface(self) -> PSoccerSimActionInterface:
         return self.ai
