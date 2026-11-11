@@ -152,7 +152,7 @@ class MujocoMonitor(SimMonitor):
         else:
             action = mujoco.mjtMouse.mjMOUSE_ZOOM
 
-        mujoco.mjv_moveCamera(self.model, action, dx / width, dy / height, self.scene, self.camera)
+        mujoco.mjv_moveCamera(self.model, action, dx / width, dy / height, self.camera)
 
     def keyboard(self, window: Any, key: int, scancode: Any, act: int, mods: Any) -> None:
         """Handle keyboard inputs."""
@@ -174,7 +174,7 @@ class MujocoMonitor(SimMonitor):
     def scroll(self, window: Any, x_offset: Any, y_offset: Any) -> None:
         """Handle scroll input."""
 
-        mujoco.mjv_moveCamera(self.model, mujoco.mjtMouse.mjMOUSE_ZOOM, 0, 0.05 * y_offset, self.scene, self.camera)
+        mujoco.mjv_moveCamera(self.model, mujoco.mjtMouse.mjMOUSE_ZOOM, 0, 0.05 * y_offset, self.camera)
 
     def render(self, data: Any) -> None:
         """Render function."""

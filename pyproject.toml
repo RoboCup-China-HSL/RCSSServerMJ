@@ -37,12 +37,12 @@ classifiers = [
   "Topic :: Software Development",
   "Typing :: Typed",
 ]
-requires-python = ">= 3.10"
+requires-python = ">= 3.11"
 dependencies = [
   # When changing this, also update requirements.txt
   "glfw",
   "numpy",
-  "mujoco==3.5.0"
+  "mujoco-core==4.0.1"
 ]
 dynamic = ["version"]
 
