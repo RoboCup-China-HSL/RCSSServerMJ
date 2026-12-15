@@ -42,7 +42,7 @@ dependencies = [
   # When changing this, also update requirements.txt
   "glfw",
   "numpy",
-  "mujoco-core[rendering]==4.0.1"
+  "mujoco-core[rendering]==4.1.0"
 ]
 dynamic = ["version"]
 
